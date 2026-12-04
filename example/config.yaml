@@ -1,0 +1,53 @@
+# 示例项目：GSE52778 中 Untreated 与 Dex 的 8 个样本（与 Bioconductor airway 包相同）
+project:
+  name: "GSE52778 地塞米松处理气道平滑肌细胞"
+  species: "human"
+  description: "人气道平滑肌细胞（4 个供体细胞系）经 Dexamethasone 1 μM 处理 18 小时，与未处理对照配对比较（Himes et al., PLoS One 2014）。"
+  analyst: ""
+
+input:
+  counts_file: "data/counts.tsv.gz"
+  sample_info_file: "data/sample_info.csv"
+  gene_id_type: "auto"
+  allow_rounding: false
+
+design:
+  group_column: "treatment"
+  control: "Untreated"
+  treatment: "Dex"
+  batch_column: "cell_line"            # 4 个供体细胞系，同一细胞系处理前后配对
+  formula: "~ cell_line + treatment"
+  continuous: []
+
+filter:
+  min_count: 10
+  min_samples: "smallest_group"
+
+qc:
+  outlier_min_drop: 0.02
+  label_ratio_cutoff: 1.5
+
+review:
+  confirmed_checks: []
+  confirmed_samples: []
+
+deg:
+  padj_cutoff: 0.05
+  log2fc_cutoff: 1
+  lfc_for_threshold: "shrunk"
+  heatmap_top_n: 50
+  genes_of_interest: [DUSP1, KLF15, PER1, ZBTB16, FKBP5, TSC22D3, CRISPLD2]   # 糖皮质激素的经典靶基因
+
+enrichment:
+  run_go: true
+  run_kegg: true
+  run_gsea_hallmark: true
+  padj_cutoff: 0.05
+  simplify_go: true
+  simplify_cutoff: 0.7
+  min_gs_size: 10
+  max_gs_size: 500
+
+runtime:
+  threads: 8
+  seed: 2026

@@ -40,10 +40,10 @@ bulk RNA-seq 两组差异分析流程：从原始 counts 矩阵到一份可以�
 mkdir ~/projects/我的项目 && cd ~/projects/我的项目
 ```
 
-**2. 把流程代码下载到项目的 `code/` 里。** 下载的是 v0.5.1 这一版的压缩包，解开后只有代码文件，不带 git。换版本时改网址里的版本号。
+**2. 把流程代码下载到项目的 `code/` 里。** 下载的是 v0.5.2 这一版的压缩包，解开后只有代码文件，不带 git。换版本时改网址里的版本号。
 
 ```bash
-mkdir code && curl -L https://github.com/smileszh/bulkrna-pipeline/archive/refs/tags/v0.5.1.tar.gz | tar -xz --strip-components 1 -C code
+mkdir code && curl -L https://github.com/smileszh/bulkrna-pipeline/archive/refs/tags/v0.5.2.tar.gz | tar -xz --strip-components 1 -C code
 ```
 
 **3. 检查运行环境。** 齐全就打印各包版本；缺 micromamba 或缺环境时说明缺什么，问过之后才安装。每台机器只需要装一次，所有项目共用。
@@ -72,6 +72,16 @@ bash code/run_pipeline.sh . deg enrich report
 
 想五个阶段连着跑、中间不停，用 `bash code/run_pipeline.sh . all`。
 
+### 用示例数据试跑
+
+运行包里带一份示例输入 `code/example/`：GEO GSE52778 的 8 个样本（地塞米松处理 对 未处理），配置已经写好。新机器装好环境后，想确认流程能从头跑到报告，就另建一个空文件夹，照第 1、2 步下载代码，然后把示例输入复制成项目的输入，五个阶段连着跑。大约一两分钟，报告是 `results/index.html`。
+
+```bash
+cp -R code/example/. . && bash code/run_pipeline.sh . all
+```
+
+这一步要手动运行，`env` 不会自动跑它。跑完的文件夹可以直接删掉。
+
 输入格式、配置项和报告把关规则见 [docs/usage.md](docs/usage.md)，每个结果文件的含义见 [docs/output.md](docs/output.md)。
 
 ## 仓库里有什么
@@ -84,6 +94,7 @@ bulkrna-pipeline/
 │   ├── scripts/               分析脚本，按运行顺序编号；utils.R 是共用的小函数
 │   ├── report/                报告模板和样式
 │   └── config_template.yaml   项目配置模板
+├── example/                 示例输入：data/、config.yaml、interpretation.md，试跑用
 ├── setup/                   环境：安装脚本、包清单、每种系统的锁定清单
 └── docs/                    usage.md 怎么用，output.md 结果怎么读
 ```
