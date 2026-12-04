@@ -84,7 +84,6 @@ continuous_vars <- unlist(cfg$design$continuous)
 simplify_go <- enr$simplify_go %||% TRUE
 deg_dir <- "03_DEG"
 enr_dir <- "04_Enrichment"
-interp_file <- file.path(res_dir, "00_Project_Info", "interpretation.md")
 pv_file <- file.path(res_dir, "00_Project_Info", "pipeline_version.txt")
 ```
 
@@ -411,14 +410,6 @@ if (isTRUE(enr$run_gsea_hallmark)) {
 }
 
 cat("各项分析的完整条目表见 ", as.character(flink(enr_dir, "富集结果文件夹")), "。\n\n", sep = "")
-```
-
-```{r interp, results = "asis", eval = file.exists(interp_file)}
-cat("# ", if (is.null(enr_sum)) "4" else "5", " 结果解读\n\n", sep = "")
-cat("<div class='interp'>\n\n")
-cat("> 本节是基于以上结果的生物学解读，属于推断，需要结合实验背景并通过实验验证。前面各节的数字和图由分析流程直接计算生成。\n\n")
-cat(readLines(interp_file, encoding = "UTF-8"), sep = "\n")
-cat("\n\n</div>\n")
 ```
 
 # 附录

@@ -131,15 +131,6 @@ table.dataTable.no-footer { border-bottom: none; }
   background: #fff; color: var(--text); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
 }
 
-/* ---------- Claude 解读 ---------- */
-.interp {
-  background: linear-gradient(180deg, #f5f8ff 0%, #f5f5f7 100%);
-  border-radius: 14px; padding: 20px 26px 14px;
-}
-.interp h3 { margin-top: 20px; }
-.interp h3:first-of-type { margin-top: 4px; }
-.interp table.table { background: #fff; }
-
 /* ---------- 左侧目录 ---------- */
 #TOC { font-size: 12.5px; border: none !important; box-shadow: none !important; }
 #TOC:empty { display: none; }

@@ -36,7 +36,7 @@ mkdir ~/projects/我的项目 && cd ~/projects/我的项目
 ```
 
 ```bash
-mkdir code && curl -L https://github.com/smileszh/bulkrna-pipeline/archive/refs/tags/v0.5.3.tar.gz | tar -xz --strip-components 1 -C code
+mkdir code && curl -L https://github.com/smileszh/bulkrna-pipeline/archive/refs/tags/v0.6.tar.gz | tar -xz --strip-components 1 -C code
 ```
 
 下载的是这一版的压缩包，解开后只有代码文件，不带 git；版本号写在 `code/VERSION` 里。机器上没有 `curl` 时，也可以在浏览器里打开仓库的 Tags 页面下载压缩包，解压后把文件夹改名为 `code`。
@@ -49,10 +49,9 @@ bash code/run_pipeline.sh init .
 我的项目/
 ├── code/                  流程代码，固定在下载的那个版本，不要改
 ├── config.yaml            从模板复制来，按项目修改
-├── data/
-│   ├── counts.tsv         表达矩阵（自己放进来）
-│   └── sample_info.csv    样本信息表（自己放进来）
-└── interpretation.md      可选，结果解读，显示在报告最后一节
+└── data/
+    ├── counts.tsv         表达矩阵（自己放进来）
+    └── sample_info.csv    样本信息表（自己放进来）
 ```
 
 运行之后项目里会多出 `results/`（结果和报告）和 `work/`（`logs/` 日志、`objects/` 中间对象）。
@@ -132,11 +131,7 @@ bash code/run_pipeline.sh . deg enrich report
 
 确认过的条目在报告里显示为“已确认”。
 
-## 5. 结果解读
-
-报告最后一节“结果解读”显示项目根目录下的 `interpretation.md`。流程本身不生成它：跑完 `deg enrich` 后，让 Claude 读 `results/` 写一份（或自己写），再运行一次 `report`。写法上先说结论，再分别讲样本质量、差异基因、富集结果各说明了什么，最后写局限。没有这个文件时，报告里不出现这一节。
-
-## 6. 交付
+## 5. 交付
 
 整个 `results/` 文件夹可以直接拷走或打包发送，`index.html` 用相对路径引用里面的图和表，离开项目目录也能打开。
 

@@ -60,15 +60,10 @@ unlink("results/report_blocked.txt")
 
 
 # 项目信息归档 -----------------------------------------------------------------
-# 把本次运行的配置、样本表、解读和软件版本放进结果文件夹，保证结果可追溯
+# 把本次运行的配置、样本表和软件版本放进结果文件夹，保证结果可追溯
 
 file.copy("config.yaml", file.path(info_dir, "config.yaml"), overwrite = TRUE)
 file.copy(config$input$sample_info_file, file.path(info_dir, "sample_info.csv"), overwrite = TRUE)
-
-# 解读写在项目根目录的 interpretation.md，有就带进报告
-if (file.exists("interpretation.md")) {
-  file.copy("interpretation.md", file.path(info_dir, "interpretation.md"), overwrite = TRUE)
-}
 
 # 先加载分析用到的包，session_info 才会记下它们的版本
 suppressPackageStartupMessages({

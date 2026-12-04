@@ -1,6 +1,6 @@
 # bulkrna-pipeline
 
-bulk RNA-seq 两组差异分析流程：从原始 counts 矩阵到一份可以直接给别人看的中文 HTML 报告。
+bulk RNA-seq 两组差异分析流程：从原始 counts 矩阵到一份可以直接给别人看的中文 HTML 报告。报告只呈现分析结果，不做生物学解读。
 
 数据检查 → 样本 QC → DESeq2 差异分析 → GO / KEGG / GSEA 富集 → 报告
 
@@ -23,7 +23,6 @@ bulk RNA-seq 两组差异分析流程：从原始 counts 矩阵到一份可以�
 ├── code/                 流程代码（就是本仓库的内容），不要改
 ├── data/                 表达矩阵、样本信息表
 ├── config.yaml           这个项目的配置
-├── interpretation.md     可选，结果解读
 ├── results/              全部结果，index.html 是最终报告
 └── work/                 日志和中间对象
 ```
@@ -40,10 +39,10 @@ bulk RNA-seq 两组差异分析流程：从原始 counts 矩阵到一份可以�
 mkdir ~/projects/我的项目 && cd ~/projects/我的项目
 ```
 
-**2. 把流程代码下载到项目的 `code/` 里。** 下载的是 v0.5.3 这一版的压缩包，解开后只有代码文件，不带 git。换版本时改网址里的版本号。
+**2. 把流程代码下载到项目的 `code/` 里。** 下载的是 v0.6 这一版的压缩包，解开后只有代码文件，不带 git。换版本时改网址里的版本号。
 
 ```bash
-mkdir code && curl -L https://github.com/smileszh/bulkrna-pipeline/archive/refs/tags/v0.5.3.tar.gz | tar -xz --strip-components 1 -C code
+mkdir code && curl -L https://github.com/smileszh/bulkrna-pipeline/archive/refs/tags/v0.6.tar.gz | tar -xz --strip-components 1 -C code
 ```
 
 **3. 检查运行环境。** 齐全就打印各包版本；缺 micromamba 或缺环境时说明缺什么，问过之后才安装。每台机器只需要装一次，所有项目共用。
@@ -94,7 +93,7 @@ bulkrna-pipeline/
 │   ├── scripts/               分析脚本，按运行顺序编号；utils.R 是共用的小函数
 │   ├── report/                报告模板和样式
 │   └── config_template.yaml   项目配置模板
-├── example/                 示例输入：data/、config.yaml、interpretation.md，试跑用
+├── example/                 示例输入：data/、config.yaml，试跑用
 ├── setup/                   环境：安装脚本、包清单、每种系统的锁定清单
 └── docs/                    usage.md 怎么用，output.md 结果怎么读
 ```
