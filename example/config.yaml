@@ -1,53 +1,79 @@
-# 示例项目：GSE52778 中 Untreated 与 Dex 的 8 个样本（与 Bioconductor airway 包相同）
+# bulkrna-pipeline 示例项目的配置 -----------------------------------------
+# 数据：GEO GSE52778 中 Untreated 与 Dex 的 8 个样本（与 Bioconductor airway 包相同）。
+# 这是一份填好的 config.yaml，可以对照着看自己的项目该怎么填。
+# 本流程只做一个比较：处理组 对 对照组。
+#
+# 怎么填：
+#   【必填】 每个项目都要改，一共 8 项，都在第一部分
+#   【按需】 有这种情况才填，没有就保持原样
+#   没有标记的是默认值，一般不用改
+
+
+# ==========================================================================
+# 第一部分：每个项目都要填
+# ==========================================================================
+
 project:
-  name: "GSE52778 地塞米松处理气道平滑肌细胞"
-  species: "human"
-  description: "人气道平滑肌细胞（4 个供体细胞系）经 Dexamethasone 1 μM 处理 18 小时，与未处理对照配对比较（Himes et al., PLoS One 2014）。"
-  analyst: ""
+  name: "GSE52778 地塞米松处理气道平滑肌细胞"   # 【必填】报告的标题
+  species: "human"                # 【必填】human 或 mouse
+  description: "人气道平滑肌细胞（4 个供体细胞系）经 Dexamethasone 1 μM 处理 18 小时，与未处理对照配对比较（Himes et al., PLoS One 2014）。"   # 【按需】一两句话说明实验背景，显示在报告首屏
+  analyst: ""                     # 【按需】分析人，留空则不显示
 
 input:
-  counts_file: "data/counts.tsv.gz"
-  sample_info_file: "data/sample_info.csv"
-  gene_id_type: "auto"
-  allow_rounding: false
+  counts_file: "data/counts.tsv.gz"        # 【必填】表达矩阵。第一列为基因 ID，其余每列一个样本；必须是原始整数 counts。.csv 结尾按逗号读，其余按制表符读
+  sample_info_file: "data/sample_info.csv" # 【必填】样本信息表。必须有 sample 列，取值与表达矩阵的列名一致；只保留参与比较的两组样本
+  gene_id_type: "auto"                     # 基因 ID 类型，auto 为自动识别；识别错了再改成 ENTREZID / ENSEMBL / SYMBOL
+  allow_rounding: false                    # 【按需】counts 不是整数（如 RSEM expected count）时改成 true，四舍五入后继续；false 时直接报错
 
 design:
-  group_column: "treatment"
-  control: "Untreated"
-  treatment: "Dex"
-  batch_column: "cell_line"            # 4 个供体细胞系，同一细胞系处理前后配对
-  formula: "~ cell_line + treatment"
-  continuous: []
+  group_column: "treatment"       # 【必填】样本信息表中的分组列的列名
+  control: "Untreated"            # 【必填】对照组在分组列中的取值
+  treatment: "Dex"                # 【必填】处理组在分组列中的取值；log2FC 为正表示处理组更高
+  formula: "~ cell_line + treatment"   # 【必填】DESeq2 设计公式。这里 cell_line 是配对因素，treatment 是分组列。有批次或配对时写成 ~ batch + condition，分组列放最后
+  batch_column: "cell_line"       # 【按需】有批次或配对时填那一列的列名（如 batch、patient），并写进上面的公式；没有填 null
+  continuous: []                  # 【按需】公式里有连续型协变量（如 age、RIN）时填列名；未列出的变量一律按分类变量处理
 
-filter:
-  min_count: 10
-  min_samples: "smallest_group"
 
-qc:
-  outlier_min_drop: 0.02
-  label_ratio_cutoff: 1.5
+# ==========================================================================
+# 第二部分：跑完 check qc 之后，有提示才填
+# ==========================================================================
 
 review:
-  confirmed_checks: []
-  confirmed_samples: []
+  # 流程提示的问题要逐条核实，核实后在这里确认。还有未确认的问题时，不会生成最终报告
+  confirmed_checks: []            # 【按需】已核实、可以接受的数据检查警告，填检查项名称，如 ["样本名匹配"]
+  confirmed_samples: []           # 【按需】被标记为离群或标签不一致、经核实无误决定保留的样本，填样本名
+
+
+# ==========================================================================
+# 第三部分：默认值，一般不用改
+# 这里的阈值是分析方法上的选择，改了会改变结果。实际用的值都会写进报告
+# ==========================================================================
+
+filter:
+  min_count: 10                   # 基因保留规则：至少在 min_samples 个样本中 count >= min_count
+  min_samples: "smallest_group"   # 数字，或 smallest_group（较小那一组的样本数）
+
+qc:
+  outlier_min_drop: 0.02          # 离群判定的最小降幅：相关性中位数至少比全体低这么多才标记，防止 MAD 过小时误报
+  label_ratio_cutoff: 1.5         # 样本到本组中心 / 到另一组中心的距离比超过此值，标记为标签不一致
 
 deg:
-  padj_cutoff: 0.05
-  log2fc_cutoff: 1
-  lfc_for_threshold: "shrunk"
-  heatmap_top_n: 50
-  genes_of_interest: [DUSP1, KLF15, PER1, ZBTB16, FKBP5, TSC22D3, CRISPLD2]   # 糖皮质激素的经典靶基因
+  padj_cutoff: 0.05               # 差异基因的 padj 阈值
+  log2fc_cutoff: 1                # |log2FC| 阈值（1 即 2 倍）
+  lfc_for_threshold: "shrunk"     # 判定差异基因用哪个 log2FC：shrunk（apeglm 收缩后）或 mle（未收缩的估计）
+  heatmap_top_n: 50               # 热图显示最显著的多少个差异基因
+  genes_of_interest: [DUSP1, KLF15, PER1, ZBTB16, FKBP5, TSC22D3, CRISPLD2]   # 这里填的是糖皮质激素的经典靶基因。 【按需】想单独查看表达量的基因，填基因名或基因 ID，如 [DUSP1, KLF15]；留空则不画
 
 enrichment:
-  run_go: true
-  run_kegg: true
-  run_gsea_hallmark: true
-  padj_cutoff: 0.05
-  simplify_go: true
-  simplify_cutoff: 0.7
-  min_gs_size: 10
-  max_gs_size: 500
+  run_go: true                    # GO 过表达分析（BP/CC/MF），上调、下调分别做
+  run_kegg: true                  # KEGG 过表达分析，需要联网读取 KEGG 数据
+  run_gsea_hallmark: true         # MSigDB Hallmark GSEA，全部检验基因按 Wald 统计量排序
+  padj_cutoff: 0.05               # 富集结果的 padj 阈值
+  simplify_go: true               # GO 气泡图合并语义相近的条目，每簇只显示最显著的一条；完整结果表不受影响
+  simplify_cutoff: 0.7            # 语义相似度超过此值的条目视为近义
+  min_gs_size: 10                 # 参与富集的基因集最少含多少个基因
+  max_gs_size: 500                # 参与富集的基因集最多含多少个基因
 
 runtime:
-  threads: 8
-  seed: 2026
+  threads: 8                      # 线程数。共享服务器上不要设太大
+  seed: 2026                      # 随机种子，保证结果可重复
