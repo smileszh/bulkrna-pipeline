@@ -17,7 +17,7 @@ results/
 
 | 文件 | 内容 |
 |---|---|
-| `pipeline_version.txt` | 项目里 `code/` 的版本和运行时间。版本带 `-dirty` 或不是纯标签号，说明用的是开发版 |
+| `pipeline_version.txt` | 项目里 `code/` 的版本（取自 `code/VERSION`）和运行时间。版本带 `-dirty` 或不是纯版本号，说明用的是开发版 |
 | `config.yaml`、`sample_info.csv` | 本次运行的配置和样本表的副本 |
 | `session_info.txt` | R 版本和全部 R 包的版本，写 Methods 时从这里查 |
 | `interpretation.md` | 结果解读的副本（项目里有才会出现） |

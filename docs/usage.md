@@ -29,15 +29,17 @@ bash code/run_pipeline.sh env
 
 ## 2. 新建项目
 
-新建一个文件夹，把流程代码拉到里面的 `code/`，再建项目骨架：
+新建一个文件夹，把流程代码下载到里面的 `code/`，再建项目骨架：
 
 ```bash
 mkdir ~/projects/我的项目 && cd ~/projects/我的项目
 ```
 
 ```bash
-git clone --depth 1 --branch v0.5 https://github.com/smileszh/bulkrna-pipeline.git code
+mkdir code && curl -L https://github.com/smileszh/bulkrna-pipeline/archive/refs/tags/v0.5.1.tar.gz | tar -xz --strip-components 1 -C code
 ```
+
+下载的是这一版的压缩包，解开后只有代码文件，不带 git；版本号写在 `code/VERSION` 里。机器上没有 `curl` 时，也可以在浏览器里打开仓库的 Tags 页面下载压缩包，解压后把文件夹改名为 `code`。
 
 ```bash
 bash code/run_pipeline.sh init .
@@ -45,7 +47,7 @@ bash code/run_pipeline.sh init .
 
 ```
 我的项目/
-├── code/                  流程代码，固定在拉下来的那个版本，不要改
+├── code/                  流程代码，固定在下载的那个版本，不要改
 ├── config.yaml            从模板复制来，按项目修改
 ├── data/
 │   ├── counts.tsv         表达矩阵（自己放进来）

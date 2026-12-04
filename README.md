@@ -20,7 +20,7 @@ bulk RNA-seq 两组差异分析流程：从原始 counts 矩阵到一份可以�
 
 ```
 我的项目/
-├── code/                 流程代码（就是本仓库），不要改
+├── code/                 流程代码（就是本仓库的内容），不要改
 ├── data/                 表达矩阵、样本信息表
 ├── config.yaml           这个项目的配置
 ├── interpretation.md     可选，结果解读
@@ -40,10 +40,10 @@ bulk RNA-seq 两组差异分析流程：从原始 counts 矩阵到一份可以�
 mkdir ~/projects/我的项目 && cd ~/projects/我的项目
 ```
 
-**2. 把流程代码拉到项目的 `code/` 里。** `--branch v0.5` 指定版本，`--depth 1` 只拉这一版，不拉历史。
+**2. 把流程代码下载到项目的 `code/` 里。** 下载的是 v0.5.1 这一版的压缩包，解开后只有代码文件，不带 git。换版本时改网址里的版本号。
 
 ```bash
-git clone --depth 1 --branch v0.5 https://github.com/smileszh/bulkrna-pipeline.git code
+mkdir code && curl -L https://github.com/smileszh/bulkrna-pipeline/archive/refs/tags/v0.5.1.tar.gz | tar -xz --strip-components 1 -C code
 ```
 
 **3. 检查运行环境。** 齐全就打印各包版本；缺 micromamba 或缺环境时说明缺什么，问过之后才安装。每台机器只需要装一次，所有项目共用。
@@ -79,7 +79,7 @@ bash code/run_pipeline.sh . deg enrich report
 ```
 bulkrna-pipeline/
 ├── run_pipeline.sh          唯一入口：env / init / 运行项目
-├── README.md  CHANGELOG.md
+├── README.md  CHANGELOG.md  VERSION
 ├── workflow/                流程本身
 │   ├── scripts/               分析脚本，按运行顺序编号；utils.R 是共用的小函数
 │   ├── report/                报告模板和样式

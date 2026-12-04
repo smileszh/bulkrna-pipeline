@@ -54,14 +54,20 @@ ensure_env () {
 
 
 # 流程版本 ---------------------------------------------------------------------
-# 正式使用应当是某个版本标签上的干净代码。不在标签上，或流程代码有未提交的改动，都算开发版
+# 发布的运行包里带一个 VERSION 文件，写着版本号，不需要 git。
+# 没有这个文件（开发文件夹）或代码目录本身是 git 仓库时，从 git 读：
+# 不在版本标签上，或流程代码有未提交的改动，都算开发版
 
-VERSION="$(git -C "$PIPE_DIR" describe --always --tags 2>/dev/null || echo unversioned)"
 IS_DEV=""
-git -C "$PIPE_DIR" describe --exact-match --tags HEAD > /dev/null 2>&1 || IS_DEV=1
-if [ -n "$(git -C "$PIPE_DIR" status --porcelain -- run_pipeline.sh workflow setup 2>/dev/null)" ]; then
-  VERSION="$VERSION-dirty"
-  IS_DEV=1
+if [ -f "$PIPE_DIR/VERSION" ] && [ ! -e "$PIPE_DIR/.git" ]; then
+  VERSION="$(head -1 "$PIPE_DIR/VERSION")"
+else
+  VERSION="$(git -C "$PIPE_DIR" describe --always --tags 2>/dev/null || echo unversioned)"
+  git -C "$PIPE_DIR" describe --exact-match --tags HEAD > /dev/null 2>&1 || IS_DEV=1
+  if [ -n "$(git -C "$PIPE_DIR" status --porcelain -- run_pipeline.sh workflow setup 2>/dev/null)" ]; then
+    VERSION="$VERSION-dirty"
+    IS_DEV=1
+  fi
 fi
 
 
