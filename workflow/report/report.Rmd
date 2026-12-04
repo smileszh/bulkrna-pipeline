@@ -1,0 +1,521 @@
+---
+title: "`r cfg$project$name` 转录组分析报告"
+output:
+  html_document:
+    theme:
+      version: 5
+      bg: "#FFFFFF"
+      fg: "#1D1D1F"
+      primary: "#0071E3"
+      secondary: "#6E6E73"
+      base_font: '-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", "Microsoft YaHei", sans-serif'
+      heading_font: '-apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Helvetica Neue", "Microsoft YaHei", sans-serif'
+      code_font: 'SFMono-Regular, Menlo, Consolas, monospace'
+    toc: true
+    toc_depth: 3
+    toc_float:
+      collapsed: false
+    self_contained: false
+    lib_dir: src
+    css: style.css
+    df_print: paged
+---
+
+```{r setup, include = FALSE}
+# 由 workflow/scripts/05_report.R 渲染，传入三个对象：cfg（配置）、d（两组比较的设计信息）、issues（已确认的问题）。
+# 这份报告只在所有问题都已处理后才会渲染，所以正文只陈述结果，
+# 不出现“请核实”“重新运行”这类给分析者的操作提示
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE)
+library(tidyverse)
+library(htmltools)
+
+res_dir <- "results"
+
+# 图注自动编号：全文连续编号，图 1、图 2 ……
+fig_counter <- 0
+fig_caption <- function(text) {
+  fig_counter <<- fig_counter + 1
+  paste0("图 ", fig_counter, "　", text)
+}
+
+# 图片与文件链接均写成相对 index.html 的路径，整个结果文件夹可以直接拷走。
+# 图片不存在时不输出任何内容（必需的图在生成报告前已经检查过，这里缺的只会是可选的图）
+fig <- function(path, caption, width = "80%") {
+  if (!file.exists(file.path(res_dir, path))) return(NULL)
+  tags$figure(
+    tags$a(href = path, target = "_blank", tags$img(src = path, style = paste0("width:", width))),
+    tags$figcaption(fig_caption(caption))
+  )
+}
+flink <- function(path, label = basename(path)) tags$a(href = path, target = "_blank", label)
+
+# 在 results = "asis" 中输出 HTML：去掉换行缩进，否则 pandoc 会把缩进 4 格的行当成代码块
+out_html <- function(x) cat(gsub("\n\\s*", "", as.character(x)), "\n\n")
+read_res <- function(path) readr::read_csv(file.path(res_dir, path), show_col_types = FALSE)
+dt <- function(df, n = 10) DT::datatable(df, rownames = FALSE, options = list(pageLength = n, scrollX = TRUE, dom = "tip"), class = "compact stripe")
+
+# p 值统一用科学计数法；小到超出双精度范围的写成 < 1e-300，而不是 0
+fmt_p <- function(p) case_when(is.na(p) ~ "NA", p < 1e-300 ~ "< 1e-300", TRUE ~ formatC(p, format = "e", digits = 1))
+fmt_int <- function(x) format(as.integer(x), big.mark = ",", trim = TRUE)
+pill <- function(text, class) paste0("<span class='", class, "'>", text, "</span>")
+pv <- function(p) as.character(packageVersion(p))
+
+checks <- read_res("01_Data_Check/checks.csv")
+overview <- read_res("01_Data_Check/data_overview.csv")
+filter_sum <- read_res("02_Sample_QC/gene_filter_summary.csv")
+qc_metrics <- read_res("02_Sample_QC/sample_qc_metrics.csv")
+label_check <- read_res("02_Sample_QC/label_consistency.csv")
+deg_sum <- read_res("03_DEG/DEG_summary.csv")
+deg <- read_res(file.path("03_DEG", paste0(d$name, "_DEG.csv")))
+enr_file <- file.path(res_dir, "04_Enrichment/enrichment_summary.csv")
+enr_sum <- if (file.exists(enr_file)) read_res("04_Enrichment/enrichment_summary.csv") else NULL
+sample_info <- readr::read_csv(cfg$input$sample_info_file, show_col_types = FALSE)
+
+sp <- species_info(cfg$project$species)
+enr <- cfg$enrichment
+group_n <- table(factor(sample_info[[d$group]], levels = d$levels))
+min_samples <- if (identical(cfg$filter$min_samples, "smallest_group")) min(group_n) else cfg$filter$min_samples
+n_kept <- as.integer(filter_sum$value[filter_sum$item == "保留基因数"])
+n_note <- sum(checks$status == "WARN")
+confirmed_samples <- unique(issues$item[issues$source != "数据检查 WARN"])
+use_shrunk <- cfg$deg$lfc_for_threshold == "shrunk"
+lfc_word <- if (use_shrunk) "收缩后的 |log2FC|" else "|log2FC|"
+continuous_vars <- unlist(cfg$design$continuous)
+simplify_go <- enr$simplify_go %||% TRUE
+deg_dir <- "03_DEG"
+enr_dir <- "04_Enrichment"
+interp_file <- file.path(res_dir, "00_Project_Info", "interpretation.md")
+pv_file <- file.path(res_dir, "00_Project_Info", "pipeline_version.txt")
+```
+
+```{r hero, results = "asis"}
+pipe_ver <- if (file.exists(pv_file)) sub(" +run at.*", "", readLines(pv_file)[1]) else "bulkrna-pipeline"
+
+# 首屏：标题、实验背景、元信息
+meta_item <- function(label, value) tags$div(tags$dt(label), tags$dd(value))
+out_html(tags$section(
+  class = "hero",
+  tags$p(class = "eyebrow", paste0("Bulk RNA-seq 差异分析报告 · ", d$label)),
+  tags$h1(class = "hero-title", cfg$project$name),
+  if (nzchar(cfg$project$description %||% "")) tags$p(class = "hero-lead", cfg$project$description),
+  tags$dl(
+    class = "hero-meta",
+    meta_item("物种", sp$label),
+    meta_item("设计", cfg$design$formula),
+    if (nzchar(cfg$project$analyst %||% "")) meta_item("分析人", cfg$project$analyst),
+    meta_item("报告日期", format(Sys.Date(), "%Y-%m-%d")),
+    meta_item("分析流程", pipe_ver)
+  )
+))
+
+# 关键数字：一行四项
+stat <- function(value, label, class = NULL) {
+  tags$div(class = "stat", tags$div(class = paste(c("stat-value", class), collapse = " "), value), tags$div(class = "stat-label", label))
+}
+out_html(tags$div(
+  class = "stats",
+  stat(nrow(sample_info), paste0("样本（", paste0(names(group_n), " ", group_n, collapse = "，"), "）")),
+  stat(fmt_int(n_kept), "分析基因"),
+  stat(fmt_int(deg_sum$Up), "上调基因", "up"),
+  stat(fmt_int(deg_sum$Down), "下调基因", "down")
+))
+
+# 质量结论
+out_html(tags$div(
+  class = "qc-line",
+  tags$span(class = "pass", paste0(nrow(checks), " 项数据检查全部通过")),
+  if (n_note > 0) tags$span(class = "note", paste0("其中 ", n_note, " 项经核实确认")),
+  if (length(confirmed_samples) > 0) {
+    tags$span(class = "note", paste0(length(confirmed_samples), " 个样本经核实后保留"))
+  } else {
+    tagList(tags$span(class = "pass", "无离群样本"), tags$span(class = "pass", "分组标签一致"))
+  }
+))
+```
+
+# 项目摘要
+
+```{r summary, results = "asis"}
+cat(
+  "1. 共 ", nrow(sample_info), " 个样本：", paste0(names(group_n), " ", group_n, " 个", collapse = "，"), "。比较 ", d$treatment, "（处理组）相对 ", d$control, "（对照组）的表达变化，设计公式为 `", cfg$design$formula, "`。\n",
+  "2. 输入数据通过全部 ", nrow(checks), " 项检查", if (n_note > 0) paste0("，其中 ", n_note, " 项提示已核实确认") else "", "。\n",
+  "3. 低表达过滤后保留 ", fmt_int(n_kept), " 个基因用于分析。",
+  if (length(confirmed_samples) > 0) {
+    paste0("样本质量评估中 ", length(confirmed_samples), " 个样本被提示，经核实后保留（见第 2 节）。\n")
+  } else {
+    "样本质量评估未发现离群样本，各样本的表达谱与分组标签一致。\n"
+  },
+  "4. 共 ", fmt_int(deg_sum$total_DEG), " 个差异基因（padj < ", cfg$deg$padj_cutoff, " 且", lfc_word, " ≥ ", cfg$deg$log2fc_cutoff, "），其中上调 ", fmt_int(deg_sum$Up), " 个，下调 ", fmt_int(deg_sum$Down), " 个。\n",
+  sep = ""
+)
+```
+
+# 分析方法与参数
+
+```{r params}
+param_tbl <- tribble(
+  ~步骤, ~方法, ~参数,
+  "低表达过滤", "按 counts 阈值与样本数过滤", paste0("至少 ", min_samples, " 个样本 counts ≥ ", cfg$filter$min_count),
+  "标准化", "DESeq2 median-of-ratios；方差稳定变换（VST）用于样本质量评估与热图", "PCA 使用方差最大的 500 个基因",
+  "差异分析", "DESeq2 负二项广义线性模型，Wald 检验，Benjamini-Hochberg 校正",
+  paste0(
+    "设计公式 ", cfg$design$formula, "；对照组 ", d$control,
+    if (length(continuous_vars) > 0) paste0("；连续型协变量 ", paste(continuous_vars, collapse = "、"), "（中心化、标准化）") else ""
+  ),
+  "log2FC 收缩", "apeglm", if (use_shrunk) "用于差异基因判定、排序与作图" else "用于排序与作图",
+  "差异基因判定", "", paste0("padj < ", cfg$deg$padj_cutoff, "，", lfc_word, " ≥ ", cfg$deg$log2fc_cutoff),
+  "GO / KEGG 富集", "过表达分析（超几何检验），上调、下调基因分别分析", "背景为参与检验的全部基因",
+  "GSEA", "MSigDB Hallmark 基因集", "全部检验基因按 Wald 统计量排序"
+)
+if (is.null(enr_sum)) param_tbl <- param_tbl %>% dplyr::filter(!步骤 %in% c("GO / KEGG 富集", "GSEA"))
+knitr::kable(param_tbl)
+```
+
+完整的英文方法描述见附录 B，可直接用于论文。
+
+# 1 数据检查
+
+输入为原始 counts 表达矩阵与样本信息表。差异分析之前，逐项检查数据是否满足 DESeq2 的前提。
+
+```{r checks}
+checks %>%
+  dplyr::mutate(status = if_else(status == "PASS", pill("通过", "pass"), pill("已确认", "note"))) %>%
+  knitr::kable(escape = FALSE, col.names = c("检查项", "结果", "说明"))
+```
+
+```{r checknote, results = "asis"}
+if (n_note > 0) cat("标为“已确认”的检查项为流程给出的提示，已由分析人员核实，不影响分析。\n")
+```
+
+**数据概况**
+
+```{r overview}
+knitr::kable(overview, col.names = c("项目", "数值"))
+```
+
+**样本信息**
+
+```{r sampleinfo}
+dt(sample_info, n = 20)
+```
+
+# 2 样本质量评估
+
+## 2.1 测序深度与检出基因数
+
+```{r lib}
+tagList(
+  fig("02_Sample_QC/library_size.png", "各样本文库大小（原始 counts 总和）", "70%"),
+  fig("02_Sample_QC/detected_genes.png", "各样本检出基因数（counts > 0）", "70%")
+)
+```
+
+## 2.2 标准化后的表达分布
+
+DESeq2 用 median-of-ratios 方法计算 size factor，校正样本间测序深度的差异。标准化后各样本的表达分布应当对齐。
+
+```{r box}
+fig("02_Sample_QC/expression_boxplot.png", "标准化后各样本 log2(counts + 1) 的分布", "70%")
+```
+
+## 2.3 主成分分析
+
+主成分分析（PCA）基于 VST 变换后方差最大的 500 个基因，用来观察样本整体表达谱的相似程度。
+
+```{r pca}
+tagList(
+  fig("02_Sample_QC/pca.png", "样本 PCA", "60%"),
+  if (!is.null(d$batch)) fig("02_Sample_QC/pca_batch_removed.png", paste0("去除 ", d$batch, " 效应后的 PCA。该校正仅用于展示，差异检验使用未校正的 counts，", d$batch, " 在设计公式中处理"), "60%")
+)
+```
+
+## 2.4 分组标签一致性
+
+```{r labelcheck, results = "asis"}
+cat(
+  "为排除样本标错组，在主成分空间（前 ", label_check$n_pc[1], " 个主成分",
+  if (label_check$corrected_for[1] != "none") paste0("，已去除 ", label_check$corrected_for[1], " 效应") else "",
+  "）中计算每个样本到本组中心与到另一组中心的距离。两者之比小于 ", cfg$qc$label_ratio_cutoff %||% 1.5, " 视为与分组一致。\n\n",
+  sep = ""
+)
+n_flag <- sum(label_check$label_flag)
+if (n_flag == 0) {
+  cat("全部 ", nrow(label_check), " 个样本的表达谱与其分组一致，距离比为 ", min(label_check$distance_ratio), " 至 ", max(label_check$distance_ratio), "。\n\n", sep = "")
+} else {
+  cat(n_flag, " 个样本的距离比超过阈值，已对照实验记录核实，标签无误，予以保留。\n\n", sep = "")
+}
+label_check %>%
+  dplyr::arrange(dplyr::desc(distance_ratio)) %>%
+  dplyr::transmute(
+    样本 = sample,
+    分组 = group,
+    到本组中心的距离 = round(dist_own, 1),
+    到另一组中心的距离 = round(dist_other, 1),
+    距离比 = distance_ratio,
+    结论 = if_else(label_flag, pill("已核实", "note"), pill("一致", "pass"))
+  ) %>%
+  knitr::kable(escape = FALSE) %>%
+  print()
+```
+
+## 2.5 样本相关性
+
+```{r cor}
+fig("02_Sample_QC/sample_correlation_heatmap.png", "样本间 Pearson 相关系数（VST 表达值）", "60%")
+```
+
+```{r qcmetrics}
+qc_metrics %>%
+  dplyr::transmute(
+    样本 = sample,
+    分组 = group,
+    `文库大小（百万）` = round(library_size / 1e6, 2),
+    检出基因数 = detected_genes,
+    `size factor` = round(size_factor, 3),
+    相关系数中位数 = round(median_correlation, 4),
+    离群 = if_else(outlier_flag, "是（已核实）", "否")
+  ) %>%
+  dt(n = 20)
+```
+
+```{r outlierrule, results = "asis"}
+n_out <- sum(qc_metrics$outlier_flag)
+cat(
+  "“相关系数中位数”是该样本与其余各样本相关系数的中位数。它比全体样本的中位数低出 3 倍 MAD 以上，且降幅不小于 ",
+  cfg$qc$outlier_min_drop %||% 0.02, " 时判为离群，本项目的判定线为 ", round(qc_metrics$outlier_cutoff[1], 4), "。",
+  if (n_out == 0) "本项目没有离群样本。" else paste0("本项目有 ", n_out, " 个样本低于判定线，经核实后保留。"),
+  if (nrow(qc_metrics) < 6) "本项目样本数较少，该指标的稳定性有限，样本质量主要依据 PCA 与相关性热图判断。" else "",
+  "\n",
+  sep = ""
+)
+```
+
+# 3 差异表达分析
+
+```{r degintro, results = "asis"}
+cat(
+  "在 ", fmt_int(deg_sum$genes_tested), " 个参与检验的基因中，", d$treatment, " 相对 ", d$control, " 有 ",
+  fmt_int(deg_sum$total_DEG), " 个差异基因，上调 ", fmt_int(deg_sum$Up), " 个，下调 ", fmt_int(deg_sum$Down),
+  " 个。log2FC 为正表示在 ", d$treatment, " 中更高。\n\n",
+  sep = ""
+)
+heat_png <- file.path(deg_dir, paste0(d$name, "_top_heatmap.png"))
+out_html(tagList(
+  tags$div(class = "row2",
+    fig(file.path(deg_dir, paste0(d$name, "_volcano.png")), "火山图。虚线为差异基因的判定阈值，标出上调、下调各 10 个最显著的基因", "100%"),
+    fig(file.path(deg_dir, paste0(d$name, "_MA.png")), "MA 图。横轴为平均表达量，纵轴为 log2FC", "100%")
+  ),
+  fig(heat_png, paste0("最显著的 ", min(cfg$deg$heatmap_top_n, nrow(deg)), " 个差异基因的表达热图（VST 表达值按行 Z-score）"), "55%")
+))
+```
+
+```{r goi, results = "asis", eval = file.exists(file.path(res_dir, deg_dir, "genes_of_interest.png"))}
+cat("## 关注基因\n\n")
+cat("下图为指定基因在各样本中的标准化表达量，每个点代表一个样本，横线为组内中位数，纵轴为对数刻度。\n\n")
+out_html(fig(file.path(deg_dir, "genes_of_interest.png"), "关注基因在两组样本中的标准化表达量", "85%"))
+```
+
+## 最显著的差异基因
+
+```{r degtop, results = "asis"}
+if (nrow(deg) == 0) {
+  cat("在设定的阈值下没有差异基因。\n\n")
+} else {
+  deg %>%
+    head(20) %>%
+    dplyr::transmute(
+      基因 = coalesce(as.character(SYMBOL), as.character(gene_id)),
+      `基因 ID` = gene_id,
+      方向 = if_else(regulation == "Up", "上调", "下调"),
+      `log2FC（收缩后）` = formatC(log2FC_shrunk, format = "f", digits = 2),
+      log2FC = formatC(log2FC, format = "f", digits = 2),
+      padj = fmt_p(padj),
+      平均表达量 = formatC(baseMean, format = "f", digits = 1, big.mark = ",")
+    ) %>%
+    knitr::kable(align = "lllrrrr") %>%
+    print()
+  cat("\n\n")
+}
+out_html(tags$p(
+  "完整结果：",
+  flink(file.path(deg_dir, paste0(d$name, "_DEG.xlsx")), "差异基因表（Excel）"), " · ",
+  flink(file.path(deg_dir, paste0(d$name, "_DEG.csv")), "差异基因表（CSV）"), " · ",
+  flink(file.path(deg_dir, paste0(d$name, "_all_genes.csv")), "全部基因的检验结果（CSV）")
+))
+```
+
+结果表中，`log2FC_shrunk` 为收缩后的 log2 倍数变化，低表达基因中由噪声造成的极端倍数被压缩；`log2FC` 为未收缩的估计值；`padj` 为 Benjamini-Hochberg 校正后的 p 值，为空表示该基因被 DESeq2 的独立过滤或离群值检测排除；`norm_` 开头的列为各样本的标准化 counts。
+
+```{r enrichment, results = "asis", eval = !is.null(enr_sum)}
+cat("# 4 功能富集分析\n\n")
+cat("GO 与 KEGG 采用过表达分析，上调和下调基因分别分析，背景为参与检验的全部基因。GSEA 不设差异阈值，把全部检验基因按 Wald 统计量排序后检验 MSigDB Hallmark 基因集。\n\n")
+
+analysis_label <- c(GO_BP = "GO 生物过程", GO_CC = "GO 细胞组分", GO_MF = "GO 分子功能", KEGG = "KEGG 通路", GSEA_Hallmark = "Hallmark GSEA")
+direction_label <- c(Up = "上调基因", Down = "下调基因", Both = "全部检验基因")
+enr_sum %>%
+  dplyr::transmute(
+    分析 = unname(analysis_label[analysis]),
+    输入基因 = unname(direction_label[direction]),
+    基因数 = fmt_int(n_genes),
+    显著条目数 = if_else(is.na(n_significant), "—", as.character(n_significant))
+  ) %>%
+  knitr::kable(align = "llrr", caption = paste0("各项分析的显著条目数（校正后 p < ", enr$padj_cutoff, "）")) %>%
+  print()
+cat("\n\n")
+
+db_lines <- readLines(file.path(res_dir, enr_dir, "database_versions.txt"))
+db_lines <- db_lines[grepl(": ", db_lines) & !grepl(": NA$", db_lines)]
+tibble::tibble(
+  数据库或软件 = sub("^KEGG source$", "KEGG 通路数据", sub(": .*", "", db_lines)),
+  `来源与版本` = sub("^[^:]*: ", "", db_lines)
+) %>%
+  knitr::kable() %>%
+  print()
+cat("\n\n")
+
+# 上调在左、下调在右；某个方向没有显著条目时只显示另一个
+ora_figs <- function(subdir, tag, db_name, note = "") {
+  direction_word <- c(Up = "上调", Down = "下调")
+  figs <- map(names(direction_word), function(direction) {
+    fig(file.path(enr_dir, subdir, paste0(d$name, "_", tag, "_", direction, "_dotplot.png")), paste0(direction_word[[direction]], "基因的 ", db_name, "富集", note), "100%")
+  }) %>% compact()
+  if (length(figs) > 0) out_html(tags$div(class = "row2", figs)) else cat("没有达到显著水平的条目。\n\n")
+}
+
+if (isTRUE(enr$run_go)) {
+  cat("## GO 生物过程\n\n")
+  ora_figs("GO", "GO_BP", "GO 生物过程", if (simplify_go) "（语义相近的条目已合并）" else "")
+  cat("GO 细胞组分、分子功能的图表见 ", as.character(flink(file.path(enr_dir, "GO"), "GO 结果文件夹")), "。\n\n", sep = "")
+}
+
+if (isTRUE(enr$run_kegg)) {
+  cat("## KEGG 通路\n\n")
+  ora_figs("KEGG", "KEGG", "KEGG 通路")
+}
+
+if (isTRUE(enr$run_gsea_hallmark)) {
+  cat("## Hallmark GSEA\n\n")
+  gsea_dir <- file.path(enr_dir, "GSEA_Hallmark")
+  nes_fig <- fig(file.path(gsea_dir, paste0(d$name, "_GSEA_Hallmark_NES.png")), paste0("显著 Hallmark 基因集的标准化富集分数（NES）。正值表示在 ", d$treatment, " 中整体上调"), "70%")
+  if (is.null(nes_fig)) {
+    cat("没有达到显著水平的基因集。\n\n")
+  } else {
+    curves <- list.files(file.path(res_dir, gsea_dir), pattern = "_curve_.*\\.png$")
+    out_html(tagList(
+      nes_fig,
+      tags$div(class = "row3", lapply(curves, function(p) {
+        fig(file.path(gsea_dir, p), paste0(str_replace_all(str_remove(str_remove(p, "\\.png$"), "^.*_curve_HALLMARK_"), "_", " "), " 的富集曲线"), "100%")
+      }))
+    ))
+  }
+}
+
+cat("各项分析的完整条目表见 ", as.character(flink(enr_dir, "富集结果文件夹")), "。\n\n", sep = "")
+```
+
+```{r interp, results = "asis", eval = file.exists(interp_file)}
+cat("# ", if (is.null(enr_sum)) "4" else "5", " 结果解读\n\n", sep = "")
+cat("<div class='interp'>\n\n")
+cat("> 本节是基于以上结果的生物学解读，属于推断，需要结合实验背景并通过实验验证。前面各节的数字和图由分析流程直接计算生成。\n\n")
+cat(readLines(interp_file, encoding = "UTF-8"), sep = "\n")
+cat("\n\n</div>\n")
+```
+
+# 附录
+
+## A 结果文件
+
+```{r tree, results = "asis"}
+dirs <- list.dirs(res_dir, recursive = FALSE, full.names = FALSE)
+dirs <- dirs[grepl("^[0-9]{2}_", dirs)]
+desc <- c(
+  "00_Project_Info" = "分析配置、样本表、软件版本",
+  "01_Data_Check" = "数据检查结果、基因注释表",
+  "02_Sample_QC" = "标准化表达矩阵、VST 表达矩阵、样本质量指标、PCA 与相关性图",
+  "03_DEG" = "差异分析结果表（CSV、Excel）与图",
+  "04_Enrichment" = "GO、KEGG、GSEA 结果表与图"
+)
+tibble::tibble(文件夹 = map_chr(dirs, ~ as.character(flink(.x, .x))), 内容 = unname(desc[dirs])) %>%
+  knitr::kable(escape = FALSE) %>%
+  print()
+cat("\n所有图同时提供 PNG 与 PDF 两种格式，PDF 为矢量图，可用于排版。\n")
+```
+
+## B Methods
+
+```{r methods, results = "asis"}
+# 按本次实际运行的配置和结果生成，可直接用于论文方法部分
+join_en <- function(x) if (length(x) <= 2) paste(x, collapse = " and ") else paste0(paste(head(x, -1), collapse = ", "), ", and ", tail(x, 1))
+
+## 数据处理与样本 QC
+m_qc <- paste0(
+  "Raw gene-level read counts were analyzed in R (v", as.character(getRversion()), ") with DESeq2 (v", pv("DESeq2"), "). ",
+  "Genes with at least ", cfg$filter$min_count, " counts in at least ", min_samples, " samples were retained. ",
+  "Size factors were estimated by the median-of-ratios method, and a variance-stabilizing transformation (blind to the experimental design) was used for sample-level quality control, principal component analysis (500 most variable genes) and heatmaps. ",
+  if (!is.null(d$batch)) paste0("For visualization only, the effect of ", d$batch, " was removed from the transformed values with limma removeBatchEffect (v", pv("limma"), "); differential testing used the unadjusted counts. ") else ""
+)
+
+## 差异分析
+m_deg <- paste0(
+  "Differential expression between ", d$treatment, " and ", d$control, " samples was tested with a negative binomial generalized linear model using the design `", cfg$design$formula, "` and Wald tests; p-values were adjusted by the Benjamini-Hochberg method with independent filtering. ",
+  if (length(continuous_vars) > 0) paste0("The continuous covariate", if (length(continuous_vars) > 1) "s " else " ", join_en(continuous_vars), if (length(continuous_vars) > 1) " were" else " was", " centered and scaled. ") else "",
+  "Log2 fold changes were shrunk with apeglm (v", pv("apeglm"), "). ",
+  "Genes with adjusted p < ", cfg$deg$padj_cutoff, " and ",
+  if (use_shrunk) "shrunken" else "unshrunken (maximum-likelihood)",
+  " |log2 fold change| ≥ ", cfg$deg$log2fc_cutoff, " were considered differentially expressed",
+  if (use_shrunk) ". " else "; shrunken fold changes were used for ranking and visualization only. "
+)
+
+## 富集分析：只写本次实际运行的部分，KEGG 写实际使用的数据来源
+m_enr <- ""
+if (!is.null(enr_sum)) {
+  kegg_src <- sub("^KEGG source: ", "", grep("^KEGG source:", readLines(file.path(res_dir, enr_dir, "database_versions.txt")), value = TRUE)[1])
+  ora_db <- c(
+    if (isTRUE(enr$run_go)) paste0("Gene Ontology (biological process, cellular component and molecular function; ", sp$orgdb, " v", pv(sp$orgdb), ")"),
+    if (isTRUE(enr$run_kegg) && startsWith(kegg_src, "KEGG REST API")) paste0("KEGG pathways (retrieved from the KEGG REST API on ", sub(".*accessed ", "", kegg_src), ")"),
+    if (isTRUE(enr$run_kegg) && startsWith(kegg_src, "MSigDB")) paste0("KEGG pathways (MSigDB C2 CP:KEGG_LEGACY collection, msigdbr v", pv("msigdbr"), ")")
+  )
+  m_enr <- paste0(
+    if (length(ora_db) > 0) paste0(
+      "Over-representation analysis of ", join_en(ora_db), " was performed separately for up- and down-regulated genes with clusterProfiler (v", pv("clusterProfiler"),
+      "), using the genes that passed independent filtering as background. ",
+      if (isTRUE(enr$run_go) && simplify_go) paste0("For visualization, redundant GO terms were merged with the simplify function of clusterProfiler (semantic similarity cutoff ", enr$simplify_cutoff %||% 0.7, "). ") else ""
+    ) else "",
+    if (isTRUE(enr$run_gsea_hallmark)) paste0(
+      "Gene set enrichment analysis of MSigDB Hallmark gene sets (msigdbr v", pv("msigdbr"),
+      if (cfg$project$species == "mouse") ", mouse orthologs" else "",
+      ") was performed with clusterProfiler on all tested genes ranked by the DESeq2 Wald statistic. "
+    ) else "",
+    "Gene sets with ", enr$min_gs_size, " to ", enr$max_gs_size, " genes were considered, and terms with adjusted p < ", enr$padj_cutoff, " were regarded as significant."
+  )
+}
+
+cat(m_qc, m_deg, m_enr, "\n", sep = "")
+```
+
+## C 软件版本
+
+```{r versions, results = "asis"}
+key_pkgs <- c("DESeq2", "apeglm", if (!is.null(d$batch)) "limma", if (!is.null(enr_sum)) c("clusterProfiler", "msigdbr", sp$orgdb), "ComplexHeatmap", "ggplot2")
+tibble::tibble(软件 = c("R", key_pkgs), 版本 = c(as.character(getRversion()), map_chr(key_pkgs, pv))) %>%
+  knitr::kable() %>%
+  print()
+cat("\n\n分析流程：", if (file.exists(pv_file)) sub(" +run at", "，运行于", readLines(pv_file)[1]) else "bulkrna-pipeline", "。", sep = "")
+cat("全部 R 包的版本见 ", as.character(flink("00_Project_Info/session_info.txt", "session_info.txt")), "，本次分析的配置见 ", as.character(flink("00_Project_Info/config.yaml", "config.yaml")), "。\n", sep = "")
+```
+
+## D 参考文献
+
+```{r refs, results = "asis"}
+refs <- c(
+  "Love MI, Huber W, Anders S. Moderated estimation of fold change and dispersion for RNA-seq data with DESeq2. *Genome Biology* 2014;15:550.",
+  "Zhu A, Ibrahim JG, Love MI. Heavy-tailed prior distributions for sequence count data: removing the noise and preserving large differences. *Bioinformatics* 2019;35:2084–2092.",
+  if (!is.null(d$batch)) "Ritchie ME, et al. limma powers differential expression analyses for RNA-sequencing and microarray studies. *Nucleic Acids Research* 2015;43:e47.",
+  if (!is.null(enr_sum)) "Wu T, et al. clusterProfiler 4.0: A universal enrichment tool for interpreting omics data. *The Innovation* 2021;2:100141.",
+  if (!is.null(enr_sum) && isTRUE(enr$run_gsea_hallmark)) c(
+    "Subramanian A, et al. Gene set enrichment analysis: a knowledge-based approach for interpreting genome-wide expression profiles. *PNAS* 2005;102:15545–15550.",
+    "Liberzon A, et al. The Molecular Signatures Database Hallmark gene set collection. *Cell Systems* 2015;1:417–425."
+  )
+)
+cat(paste0(seq_along(refs), ". ", refs), sep = "\n")
+```

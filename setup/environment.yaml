@@ -1,0 +1,35 @@
+# bulkrna-pipeline 运行环境
+# 创建：bash setup/setup_env.sh（会补装 conda 上没有的 CRAN 包 ggview）
+# 只列脚本直接用到的包，其余依赖由 conda 自动带上。
+# 这里只写包名，精确版本记录在 locks/<平台>.lock；改动本文件后要重新导出清单（见 export_lock.sh）
+name: bulk
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - r-base=4.4
+  - pandoc
+  # 数据处理与报告
+  - r-tidyverse
+  - r-yaml
+  - r-rmarkdown
+  - r-knitr
+  - r-dt
+  - r-openxlsx
+  - r-sessioninfo
+  # 绘图
+  - r-ggrepel
+  - r-rstudioapi          # ggview 的依赖
+  - r-circlize
+  - bioconductor-complexheatmap
+  # 差异分析
+  - bioconductor-deseq2
+  - bioconductor-apeglm
+  - bioconductor-limma
+  - bioconductor-biocparallel
+  # 富集分析
+  - bioconductor-clusterprofiler
+  - bioconductor-enrichplot
+  - bioconductor-org.hs.eg.db
+  - bioconductor-org.mm.eg.db
+  - r-msigdbr

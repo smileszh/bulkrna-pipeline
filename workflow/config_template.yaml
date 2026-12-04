@@ -1,0 +1,58 @@
+# bulkrna-pipeline 项目配置 ------------------------------------------------
+# 每个项目一份，放在项目根目录，命名为 config.yaml。
+# 本流程只做一个比较：处理组 对 对照组。
+# 标注【决策】的字段是科学决策，需要你本人确认；其余是项目信息。
+
+project:
+  name: "项目名称"                 # 报告的标题
+  species: "mouse"                # human / mouse
+  description: ""                 # 一两句话说明实验背景，显示在报告首屏
+  analyst: ""                     # 分析人，留空则不显示
+
+input:
+  counts_file: "data/counts.tsv"           # 第一列为基因 ID，其余每列一个样本；必须是原始整数 counts。.csv 结尾按逗号读，其余按制表符读
+  sample_info_file: "data/sample_info.csv" # 必须有 sample 列，取值与表达矩阵的列名一致；只保留参与比较的两组样本
+  gene_id_type: "auto"                     # auto / ENTREZID / ENSEMBL / SYMBOL
+  allow_rounding: false                    # 【决策】非整数 counts（如 RSEM expected count）是否四舍五入后继续；false 时直接报错
+
+design:
+  group_column: "condition"       # 样本信息表中的分组列
+  control: "control"              # 【决策】对照组在分组列中的取值
+  treatment: "treated"            # 【决策】处理组在分组列中的取值；log2FC 为正表示处理组更高
+  batch_column: null              # 批次或配对列的列名（如 batch、patient），没有填 null
+  formula: "~ condition"          # 【决策】DESeq2 设计公式。有批次或配对时写成 ~ batch + condition，分组列放最后
+  continuous: []                  # 【决策】设计公式中的连续型协变量（如 age、RIN），填列名；未列出的变量一律按分类变量处理
+
+filter:
+  min_count: 10                   # 【决策】基因保留规则：至少在 min_samples 个样本中 count >= min_count
+  min_samples: "smallest_group"   # 数字，或 smallest_group（较小那一组的样本数）
+
+qc:
+  outlier_min_drop: 0.02          # 离群判定的最小降幅：相关性中位数至少比全体低这么多才标记，防止 MAD 过小时误报
+  label_ratio_cutoff: 1.5         # 样本到本组中心 / 到另一组中心的距离比超过此值，标记为标签不一致
+
+review:
+  # 【决策】流程提示的问题要逐条核实，核实后在这里确认。还有未确认的问题时，不会生成最终报告
+  confirmed_checks: []            # 已核实、可以接受的数据检查警告，填检查项名称，如 ["样本名匹配"]
+  confirmed_samples: []           # 被标记为离群或标签不一致、经核实无误决定保留的样本，填样本名
+
+deg:
+  padj_cutoff: 0.05               # 【决策】
+  log2fc_cutoff: 1                # 【决策】|log2FC| 阈值（1 即 2 倍）
+  lfc_for_threshold: "shrunk"     # 【决策】shrunk（apeglm 收缩后）或 mle（未收缩的估计）
+  heatmap_top_n: 50               # 热图显示最显著的多少个差异基因
+  genes_of_interest: []           # 想单独查看表达量的基因，填基因名或基因 ID，如 [DUSP1, KLF15]；留空则不画
+
+enrichment:
+  run_go: true                    # GO 过表达分析（BP/CC/MF），上调、下调分别做
+  run_kegg: true                  # KEGG 过表达分析，需要联网读取 KEGG 数据
+  run_gsea_hallmark: true         # MSigDB Hallmark GSEA，全部检验基因按 Wald 统计量排序
+  padj_cutoff: 0.05
+  simplify_go: true               # GO 气泡图合并语义相近的条目，每簇只显示最显著的一条；完整结果表不受影响
+  simplify_cutoff: 0.7            # 语义相似度超过此值的条目视为近义
+  min_gs_size: 10
+  max_gs_size: 500
+
+runtime:
+  threads: 8                      # 共享服务器上不要设太大
+  seed: 2026
