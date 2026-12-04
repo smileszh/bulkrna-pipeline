@@ -36,7 +36,7 @@ mkdir ~/projects/我的项目 && cd ~/projects/我的项目
 ```
 
 ```bash
-mkdir code && curl -L https://github.com/smileszh/bulkrna-pipeline/archive/refs/tags/v0.5.2.tar.gz | tar -xz --strip-components 1 -C code
+mkdir code && curl -L https://github.com/smileszh/bulkrna-pipeline/archive/refs/tags/v0.5.3.tar.gz | tar -xz --strip-components 1 -C code
 ```
 
 下载的是这一版的压缩包，解开后只有代码文件，不带 git；版本号写在 `code/VERSION` 里。机器上没有 `curl` 时，也可以在浏览器里打开仓库的 Tags 页面下载压缩包，解压后把文件夹改名为 `code`。
@@ -68,7 +68,13 @@ bash code/run_pipeline.sh init .
 
 ### 配置文件
 
-`config.yaml` 每个字段后面都有注释。标注【决策】的字段是科学决策，要本人确认：
+`config.yaml` 每个字段后面都有注释，分成三部分：
+
+- **第一部分，每个项目都要填。** 标【必填】的 8 项：项目名、物种、两个输入文件的位置、分组列、对照组、处理组、设计公式。
+- **第二部分，跑完 `check qc` 之后有提示才填。** 即 `review`，见下文“把关”。
+- **第三部分，默认值，一般不用改。** 过滤、QC、差异和富集的阈值。它们是分析方法上的选择，改了会改变结果，实际用的值都会写进报告。
+
+标【按需】的字段有那种情况才填，如批次、连续型协变量、关注基因。各节的内容：
 
 | 节 | 决定什么 |
 |---|---|

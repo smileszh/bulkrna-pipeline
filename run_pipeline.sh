@@ -92,7 +92,7 @@ case "${1:-}" in
     cp "$PIPE_DIR/workflow/config_template.yaml" "$NEW_DIR/config.yaml"
     echo "已建好项目：$(cd "$NEW_DIR" && pwd)"
     echo "  1. 把表达矩阵和样本信息表放进 data/（格式见 docs/usage.md）"
-    echo "  2. 修改 config.yaml，标注【决策】的字段要本人确认"
+    echo "  2. 修改 config.yaml：标【必填】的 8 项都要改，标【按需】的有这种情况才填"
     echo "  3. bash $PIPE_DIR/run_pipeline.sh $NEW_DIR check qc"
     exit 0
     ;;
