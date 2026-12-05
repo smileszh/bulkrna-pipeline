@@ -21,6 +21,7 @@
   /* 状态胶囊：深色字 + 浅色底，字与底都在 4.5:1 以上 */
   --pass-text: #1F7A33;  --pass-bg: #E9F6EC;
   --note-text: #0058B0;  --note-bg: #E8F1FC;
+  --warn-text: #A04800;  --warn-bg: #FFF1E0;   /* 数据检查提示、被标记的样本：橙色，看报告时先注意到 */
 
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display",
                "PingFang SC", "Hiragino Sans GB", "Helvetica Neue",
@@ -141,9 +142,10 @@ table.dataTable.no-footer { border-bottom: none; }
 .dataTables_wrapper .dataTables_paginate .page-item.disabled .page-link { color: var(--label-2) !important; opacity: 0.6; }
 
 /* ---------- 状态胶囊 ---------- */
-.pass, .note { display: inline-block; padding: 2px 10px; border-radius: var(--radius-pill); font-size: 12px; font-weight: 600; line-height: 1.6; }
+.pass, .note, .warn { display: inline-block; padding: 2px 10px; border-radius: var(--radius-pill); font-size: 12px; font-weight: 600; line-height: 1.6; }
 .pass { color: var(--pass-text); background: var(--pass-bg); }
 .note { color: var(--note-text); background: var(--note-bg); }
+.warn { color: var(--warn-text); background: var(--warn-bg); }
 
 /* ---------- 左侧目录 ---------- */
 #TOC { font-size: 13px; border: none !important; box-shadow: none !important; }

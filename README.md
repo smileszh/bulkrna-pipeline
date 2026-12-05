@@ -39,10 +39,10 @@ bulk RNA-seq 两组差异分析流程：从原始 counts 矩阵到一份可以�
 mkdir ~/projects/我的项目 && cd ~/projects/我的项目
 ```
 
-**2. 把流程代码下载到项目的 `code/` 里。** 下载的是 v0.6.1 这一版的压缩包，解开后只有代码文件，不带 git。换版本时改网址里的版本号。
+**2. 把流程代码下载到项目的 `code/` 里。** 下载的是 v0.7.1 这一版的压缩包，解开后只有代码文件，不带 git。换版本时改网址里的版本号。
 
 ```bash
-mkdir code && curl -L https://github.com/smileszh/bulkrna-pipeline/archive/refs/tags/v0.6.1.tar.gz | tar -xz --strip-components 1 -C code
+mkdir code && curl -L https://github.com/smileszh/bulkrna-pipeline/archive/refs/tags/v0.7.1.tar.gz | tar -xz --strip-components 1 -C code
 ```
 
 **3. 检查运行环境。** 齐全就打印各包版本；缺 micromamba 或缺环境时说明缺什么，问过之后才安装。每台机器只需要装一次，所有项目共用。
@@ -57,19 +57,13 @@ bash code/run_pipeline.sh env
 bash code/run_pipeline.sh init .
 ```
 
-**5. 跑数据检查和样本 QC，然后停下。** 看 `results/01_Data_Check/checks.csv` 有没有警告。离群、标签不一致的样本只做标记，不拦流程，报告里会标出来。
+**5. 运行。** 五个阶段（数据检查、样本 QC、差异分析、富集分析、报告）连着跑完，中间不停。报告是 `results/index.html`。
 
 ```bash
-bash code/run_pipeline.sh . check qc
+bash code/run_pipeline.sh .
 ```
 
-**6. 跑差异分析、富集分析，生成报告。** 报告是 `results/index.html`。数据检查有没确认的警告时不生成报告，原因写在 `results/report_blocked.txt`。
-
-```bash
-bash code/run_pipeline.sh . deg enrich report
-```
-
-想五个阶段连着跑、中间不停，用 `bash code/run_pipeline.sh . all`。
+数据检查的提示（WARN）、离群和标签不一致的样本都只做标记，不拦流程，报告首屏用橙色列出来；看完报告再决定要不要改数据或样本表重新分析。只有数据检查出现 FAIL（数据本身有错）时流程才会停下。
 
 ### 用示例数据试跑
 

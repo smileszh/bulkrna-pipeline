@@ -16,8 +16,8 @@ dir.create(info_dir, recursive = TRUE, showWarnings = FALSE)
 
 
 # 生成报告前的把关 -------------------------------------------------------------
-# 最终报告只在一切正常时生成：数据检查没有未确认的问题，前面各阶段的结果文件齐全。
-# 离群、标签不一致的样本不拦截，报告里标出来，看完报告再决定要不要重新分析。
+# 最终报告只在数据检查没有 FAIL、前面各阶段的结果文件齐全时生成。
+# 数据检查的 WARN、离群和标签不一致的样本不拦截，报告里列出来，看完报告再决定要不要重新分析。
 # 否则把原因写进 results/report_blocked.txt，并删除旧报告，避免把过期的报告当成最终结果
 
 any_enrich <- any(map_lgl(c("run_go", "run_kegg", "run_gsea_hallmark"), ~ isTRUE(config$enrichment[[.x]])))
@@ -40,10 +40,8 @@ if (nrow(pending) > 0 || length(missing_files) > 0) {
   blocked <- c(
     "未生成最终报告，原因如下。",
     if (nrow(pending) > 0) c(
-      "", "需要核实的问题：", format_issues(pending),
-      "", "处理办法：",
-      "  - 数据检查 FAIL：修正输入数据或配置后，从 check 阶段重新运行。",
-      "  - 数据检查 WARN：核实可以接受的，把检查项名称写进 config.yaml 的 review.confirmed_checks。"
+      "", "数据检查未通过：", format_issues(pending),
+      "", "修正输入数据或配置后，从 check 阶段重新运行。"
     ),
     if (length(missing_files) > 0) c(
       "", "缺少结果文件（对应阶段没有运行或运行失败，见 work/logs/）：", paste0("  - results/", missing_files)

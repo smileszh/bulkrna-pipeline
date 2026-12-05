@@ -156,11 +156,10 @@ new_check <- function(check, status, detail) {
 # 待处理问题汇总 ---------------------------------------------------------------
 
 # 把数据检查的 FAIL / WARN、离群样本、标签不一致样本整理成一张表，供 QC 结束时提示和生成报告前把关。
-# WARN 需要人工核实，核实后在 config 的 review 中确认；FAIL 不能确认，只能修正数据。
-# 离群和标签不一致的样本只做标记、不阻断：分组在实验前就定了，样本一律保留，看完报告再决定要不要重新分析。
-# 所以样本这两类的 resolved 恒为 TRUE。resolved = TRUE 表示不需要再处理，全部 resolved 才会生成最终报告
+# 只有 FAIL 拦流程：数据本身有错，只能修正后重跑。
+# WARN、离群和标签不一致的样本只做标记、不阻断：分组在实验前就定了，流程一路跑完，报告里列出这些提示，
+# 看完报告再决定要不要改数据或样本表重新分析。resolved = TRUE 表示不拦报告，全部 resolved 才会生成最终报告
 collect_issues <- function(config, res_dir = "results") {
-  confirmed_checks <- unlist(config$review$confirmed_checks)
   read_if <- function(path) {
     path <- file.path(res_dir, path)
     if (file.exists(path)) readr::read_csv(path, show_col_types = FALSE) else NULL
@@ -174,7 +173,7 @@ collect_issues <- function(config, res_dir = "results") {
       source = paste("数据检查", bad_checks$status),
       item = bad_checks$check,
       detail = bad_checks$detail,
-      resolved = bad_checks$status == "WARN" & bad_checks$check %in% confirmed_checks
+      resolved = bad_checks$status == "WARN"
     ))
   }
 

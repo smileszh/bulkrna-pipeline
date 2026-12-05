@@ -315,14 +315,13 @@ readr::write_csv(label_check, file.path(output_dir, "label_consistency.csv"))
 
 
 # 待处理问题提示 ---------------------------------------------------------------
-# 到这里为止发现的问题都要人工核实；有未确认的问题时，report 阶段不会生成最终报告
+# 数据检查的 WARN、离群和标签不一致的样本都只做提示，流程继续，报告里会列出来
 
-# 离群和标签不一致的样本只做提示，样本照常保留、流程继续，报告里会标出来；数据检查的 WARN 仍要确认
 issues <- collect_issues(config)
-pending <- issues %>% dplyr::filter(!resolved)
-if (nrow(pending) > 0) {
-  log_msg("有 ", nrow(pending), " 个数据检查问题需要核实。核实无误的，把检查项名称写进 config 的 review$confirmed_checks：")
-  message(paste(format_issues(pending), collapse = "\n"))
+warned <- issues %>% dplyr::filter(source == "数据检查 WARN")
+if (nrow(warned) > 0) {
+  log_msg("数据检查有 ", nrow(warned), " 项提示，已记录并继续分析，报告中会列出：")
+  message(paste(format_issues(warned), collapse = "\n"))
 }
 flagged <- issues %>% dplyr::filter(source %in% c("离群样本", "分组标签不一致"))
 if (nrow(flagged) > 0) {

@@ -36,7 +36,7 @@ mkdir ~/projects/我的项目 && cd ~/projects/我的项目
 ```
 
 ```bash
-mkdir code && curl -L https://github.com/smileszh/bulkrna-pipeline/archive/refs/tags/v0.6.1.tar.gz | tar -xz --strip-components 1 -C code
+mkdir code && curl -L https://github.com/smileszh/bulkrna-pipeline/archive/refs/tags/v0.7.1.tar.gz | tar -xz --strip-components 1 -C code
 ```
 
 下载的是这一版的压缩包，解开后只有代码文件，不带 git；版本号写在 `code/VERSION` 里。机器上没有 `curl` 时，也可以在浏览器里打开仓库的 Tags 页面下载压缩包，解压后把文件夹改名为 `code`。
@@ -68,11 +68,10 @@ bash code/run_pipeline.sh init .
 
 ### 配置文件
 
-`config.yaml` 每个字段后面都有注释，分成三部分：
+`config.yaml` 每个字段后面都有注释，分成两部分：
 
 - **第一部分，每个项目都要填。** 标【必填】的 8 项：项目名、物种、两个输入文件的位置、分组列、对照组、处理组、设计公式。
-- **第二部分，跑完 `check qc` 之后有提示才填。** 即 `review`，见下文“把关”。
-- **第三部分，默认值，一般不用改。** 过滤、QC、差异和富集的阈值。它们是分析方法上的选择，改了会改变结果，实际用的值都会写进报告。
+- **第二部分，默认值，一般不用改。** 过滤、QC、差异和富集的阈值。它们是分析方法上的选择，改了会改变结果，实际用的值都会写进报告。
 
 标【按需】的字段有那种情况才填，如批次、连续型协变量、关注基因。各节的内容：
 
@@ -83,7 +82,6 @@ bash code/run_pipeline.sh init .
 | `design` | 分组列、对照组、处理组、批次列、设计公式、连续型协变量 |
 | `filter` | 低表达基因的过滤规则 |
 | `qc` | 离群样本和标签不一致的判定阈值 |
-| `review` | 核实过的数据检查警告，见下文“把关” |
 | `deg` | padj 和 log2FC 阈值，用收缩后还是未收缩的 log2FC，关注基因 |
 | `enrichment` | 做哪几种富集，阈值，GO 是否合并近义条目 |
 | `runtime` | 线程数、随机种子 |
@@ -96,38 +94,33 @@ bash code/run_pipeline.sh init .
 
 ## 3. 运行
 
-分两段运行，中间人工看一眼：
+一条命令跑完五个阶段，中间不停：
 
 ```bash
-bash code/run_pipeline.sh . check qc
+bash code/run_pipeline.sh .
 ```
 
-看 `results/01_Data_Check/checks.csv` 有没有 WARN，需要的话确认后再继续。离群、标签不一致的样本只做标记，不会拦住流程，样本照常保留，报告里会标出来；看完报告再决定要不要改样本表重新分析。继续：
-
-```bash
-bash code/run_pipeline.sh . deg enrich report
-```
-
-不写阶段等于 `all`，五个阶段连着跑。某个阶段失败时会打印日志的最后 20 行，完整日志在项目的 `work/logs/` 下。
+不写阶段等于 `all`。也可以只跑其中几个阶段，如改了富集参数后只重跑 `bash code/run_pipeline.sh . enrich report`。某个阶段失败时会打印日志的最后 20 行，完整日志在项目的 `work/logs/` 下。
 
 用别的环境名时在前面加 `ENV_NAME=环境名`。
 
-## 4. 把关：最终报告只在一切正常时生成
+## 4. 把关：只有数据出错才停
 
-`results/index.html` 是最终报告，所以 `report` 阶段会先把关。出现下面任何一种情况都不生成报告，并把原因写进 `results/report_blocked.txt`，同时删掉旧报告：
+分组在实验前就定了，流程默认一路跑完，把需要注意的地方标在报告里，由人看完报告再决定要不要重新分析。
 
-- 数据检查有 FAIL，或有还没确认的 WARN；
-- 前面某个阶段没有运行或运行失败，结果文件不全。
+**只标记、不停的：**
 
-处理办法：
+- 数据检查的 WARN（如表达矩阵里多出样本、某组只有 2 个样本、文库大小相差 3 倍以上、有重复基因 ID、注释率偏低）。报告首屏用橙色列出这几项，数据检查表里标为“提示”，说明列写着具体情况。
+- 离群样本、分组标签与表达谱不一致的样本。样本照常保留，报告首屏和第 2 节标出来。
+
+看完报告认为样本标签写错了，改正 `sample_info.csv`；决定剔除，从 `sample_info.csv` 删掉那一行；WARN 指出的数据问题需要修正时修正输入文件。改完都从 `check` 重新运行。
+
+**会停下、不生成报告的：** 下面两种情况把原因写进 `results/report_blocked.txt`，同时删掉旧报告，避免把过期的报告当成最终结果。
 
 | 情况 | 怎么办 |
 |---|---|
-| 数据检查 FAIL | 修正输入数据或配置，从 `check` 重新运行 |
-| 数据检查 WARN，核实后可以接受 | 把检查项名称写进 `review.confirmed_checks` |
-
-
-确认过的检查项在报告里显示为“已确认”。离群、标签不一致的样本不在把关范围内：报告照常生成并标出这些样本。看完报告认为标签写错了，改正 `sample_info.csv`；决定剔除，从 `sample_info.csv` 删掉那一行；两种情况都从 `check` 重新运行。
+| 数据检查 FAIL：数据本身有错，如样本表里的样本在表达矩阵中找不到、某组不足 2 个样本 | 修正输入数据或配置，从 `check` 重新运行。FAIL 在 `check` 阶段就会让流程停下 |
+| 前面某个阶段没有运行或运行失败，结果文件不全 | 看 `work/logs/` 里的日志，修好后重跑 |
 
 ## 5. 交付
 

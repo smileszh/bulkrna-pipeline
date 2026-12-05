@@ -92,6 +92,7 @@ group_n <- table(factor(sample_info[[d$group]], levels = d$levels))
 min_samples <- if (identical(cfg$filter$min_samples, "smallest_group")) min(group_n) else cfg$filter$min_samples
 n_kept <- as.integer(filter_sum$value[filter_sum$item == "保留基因数"])
 n_note <- sum(checks$status == "WARN")
+note_checks <- checks$check[checks$status == "WARN"]
 flagged_samples <- unique(issues$item[issues$source %in% c("离群样本", "分组标签不一致")])
 has_length <- nzchar(cfg$input$gene_length_file %||% "")
 kegg_src <- if (!is.null(enr_sum)) sub("^KEGG source: ", "", grep("^KEGG source:", readLines(file.path(res_dir, "04_Enrichment/database_versions.txt")), value = TRUE)[1]) else NA_character_
@@ -141,10 +142,16 @@ out_html(tags$div(
 # 质量结论
 out_html(tags$div(
   class = "qc-line",
-  tags$span(class = "pass", paste0(nrow(checks), " 项数据检查全部通过")),
-  if (n_note > 0) tags$span(class = "note", paste0("其中 ", n_note, " 项经核实确认")),
+  if (n_note > 0) {
+    tagList(
+      tags$span(class = "pass", paste0(nrow(checks) - n_note, " 项数据检查通过")),
+      tags$span(class = "warn", paste0(n_note, " 项有提示：", paste(note_checks, collapse = "、")))
+    )
+  } else {
+    tags$span(class = "pass", paste0(nrow(checks), " 项数据检查全部通过"))
+  },
   if (length(flagged_samples) > 0) {
-    tags$span(class = "note", paste0(length(flagged_samples), " 个样本被标记，已保留"))
+    tags$span(class = "warn", paste0(length(flagged_samples), " 个样本被标记，已保留"))
   } else {
     tagList(tags$span(class = "pass", "无离群样本"), tags$span(class = "pass", "分组标签一致"))
   }
@@ -156,7 +163,11 @@ out_html(tags$div(
 ```{r summary, results = "asis"}
 cat(
   "1. 共 ", nrow(sample_info), " 个样本：", paste0(names(group_n), " ", group_n, " 个", collapse = "，"), "。比较 ", d$treatment, "（处理组）相对 ", d$control, "（对照组）的表达变化，设计公式为 `", cfg$design$formula, "`。\n",
-  "2. 输入数据通过全部 ", nrow(checks), " 项检查", if (n_note > 0) paste0("，其中 ", n_note, " 项提示已核实确认") else "", "。\n",
+  if (n_note > 0) {
+    paste0("2. 输入数据共 ", nrow(checks), " 项检查，", nrow(checks) - n_note, " 项通过，", n_note, " 项有提示（", paste(note_checks, collapse = "、"), "，见第 1 节），分析照常进行。\n")
+  } else {
+    paste0("2. 输入数据通过全部 ", nrow(checks), " 项检查。\n")
+  },
   "3. 低表达过滤后保留 ", fmt_int(n_kept), " 个基因用于分析。",
   if (length(flagged_samples) > 0) {
     paste0("样本质量评估中 ", length(flagged_samples), " 个样本被标记为疑似离群或与分组不一致，按实验设计保留并参与分析（见第 2 节）。\n")
@@ -200,12 +211,12 @@ cat(if (has_length) "输入为 tximport 汇总的基因估计 counts、平均转
 
 ```{r checks}
 checks %>%
-  dplyr::mutate(status = if_else(status == "PASS", pill("通过", "pass"), pill("已确认", "note"))) %>%
+  dplyr::mutate(status = if_else(status == "PASS", pill("通过", "pass"), pill("提示", "warn"))) %>%
   knitr::kable(escape = FALSE, col.names = c("检查项", "结果", "说明"))
 ```
 
 ```{r checknote, results = "asis"}
-if (n_note > 0) cat("标为“已确认”的检查项为流程给出的提示，已由分析人员核实，不影响分析。\n")
+if (n_note > 0) cat("标为“提示”的检查项不妨碍分析运行，但可能影响结果的解读，具体情况见说明列。\n")
 ```
 
 **数据概况**
@@ -273,7 +284,7 @@ label_check %>%
     到本组中心的距离 = round(dist_own, 1),
     到另一组中心的距离 = round(dist_other, 1),
     距离比 = distance_ratio,
-    结论 = if_else(label_flag, pill("更接近另一组", "note"), pill("一致", "pass"))
+    结论 = if_else(label_flag, pill("更接近另一组", "warn"), pill("一致", "pass"))
   ) %>%
   knitr::kable(escape = FALSE) %>%
   print()

@@ -7,8 +7,8 @@
 #   bash code/run_pipeline.sh init .            在项目里建 data/ 和 config.yaml
 #   bash code/run_pipeline.sh . [阶段 ...]       运行分析
 #       阶段：check qc deg enrich report，或 all（默认）
-#       例：bash code/run_pipeline.sh . check qc            # 跑到 QC 停下，人工检查
-#           bash code/run_pipeline.sh . deg enrich report
+#       例：bash code/run_pipeline.sh .                     # 五个阶段连着跑完
+#           bash code/run_pipeline.sh . enrich report       # 只重跑富集和报告
 #
 # 项目目录恰好叫 env 或 init 时，写成 ./env 这样的路径。
 # 环境变量：ENV_NAME（默认 bulk）。线程数由 config.yaml 的 runtime.threads 决定
@@ -93,7 +93,7 @@ case "${1:-}" in
     echo "已建好项目：$(cd "$NEW_DIR" && pwd)"
     echo "  1. 把表达矩阵和样本信息表放进 data/（格式见 docs/usage.md）"
     echo "  2. 修改 config.yaml：标【必填】的 8 项都要改，标【按需】的有这种情况才填"
-    echo "  3. bash $PIPE_DIR/run_pipeline.sh $NEW_DIR check qc"
+    echo "  3. bash $PIPE_DIR/run_pipeline.sh $NEW_DIR"
     exit 0
     ;;
 esac

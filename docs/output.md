@@ -4,7 +4,7 @@
 
 ```
 results/
-├── index.html             最终报告；被拦下时没有它，而是 report_blocked.txt
+├── index.html             最终报告；数据检查 FAIL 或结果不全时没有它，而是 report_blocked.txt
 ├── src/                   报告依赖的样式和脚本，和 index.html 一起拷走
 ├── 00_Project_Info/       这次运行用了什么
 ├── 01_Data_Check/         输入数据的检查
