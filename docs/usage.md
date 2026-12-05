@@ -1,8 +1,10 @@
 # 使用说明
 
-## 1. 准备机器（每台机器一次）
+本文是完整的使用参考。只想先跑起来，看 [README 的快速开始](../README.md#快速开始)；每个结果文件怎么读，看 [output.md](output.md)。
 
-流程代码放在每个项目的 `code/` 下（见第 2 节），下面的命令都在项目目录里运行。环境是机器级的，装一次，所有项目共用。
+下文的命令都在项目文件夹里运行，流程代码在项目的 `code/` 下。
+
+## 1. 运行环境（每台机器一次）
 
 ```bash
 bash code/run_pipeline.sh env
@@ -10,55 +12,56 @@ bash code/run_pipeline.sh env
 
 这条命令先检查，再决定要不要装：
 
-- micromamba 和环境 `bulk` 都在：打印 R 和各包的版本，结束。
+- micromamba 和环境 `bulk` 都在：逐个加载流程用到的 R 包并打印版本，最后一行是“环境校验通过”。
 - 缺 micromamba：提示运行 `setup/setup_machine.sh`。它把 micromamba 装到 `~/bin`，设置 conda-forge 和 bioconda 两个频道，并在 `~/.bashrc`、`~/.bash_profile` 里各加一行配置。
 - 缺环境：提示运行 `setup/setup_env.sh`，约需十几分钟和几个 GB 磁盘。
 
-缺东西时它会列出要执行的命令并问一句“现在安装吗”，回答 `y` 才动手。不在终端里运行（例如写在作业脚本里）时只列命令，不安装。
+缺东西时它列出要执行的命令并问一句“现在安装吗”，回答 `y` 才动手。不在终端里运行（例如写在作业脚本里）时只列命令，不安装。环境是机器级的，装一次，所有项目共用。
 
-装环境有两种方式，由 `setup_env.sh` 自动选择：
+`setup_env.sh` 自动选择安装方式：
 
 | 情况 | 做法 | 结果 |
 |---|---|---|
 | `setup/locks/` 下有本系统的锁定清单 | 按清单逐个下载安装 | 每个包都和发版时测试用的完全相同 |
 | 没有清单，或设置 `USE_LOCK=0` | 按 `environment.yaml` 现场求解 | 装到当时最新的兼容版本，数字可能有小幅差异 |
 
-国内服务器可以用镜像：`CONDA_MIRROR=http://镜像地址 bash setup/setup_env.sh`，镜像下要有 `conda-forge` 和 `bioconda` 两个子路径。ggview 从 CRAN 安装，镜像用 `CRAN_MIRROR` 指定。
+目前只提供 `osx-arm64` 的锁定清单，Linux 上会现场求解。需要和发版环境完全一致时，在该系统上装好环境、跑通示例后，用 `bash setup/export_lock.sh` 导出一份本系统的清单。
 
-装好后再运行一次 `env`，它会逐个加载流程用到的 R 包并打印版本，最后一行是“环境校验通过”就可以用了。
+可用的环境变量：
 
-## 2. 新建项目
+| 变量 | 作用 |
+|---|---|
+| `ENV_NAME` | 环境名，默认 `bulk`。装和跑都要用同一个名字 |
+| `CONDA_MIRROR` | conda 镜像地址，镜像下要有 `conda-forge` 和 `bioconda` 两个子路径 |
+| `CRAN_MIRROR` | CRAN 镜像，安装 ggview 用，默认 `https://cloud.r-project.org` |
+| `MICROMAMBA_URL` | micromamba 压缩包的下载地址，网络不通时换成镜像 |
 
-新建一个文件夹，把流程代码下载到里面的 `code/`，再建项目骨架：
+## 2. 项目
 
-```bash
-mkdir ~/projects/我的项目 && cd ~/projects/我的项目
-```
+### 下载流程代码
 
-```bash
-mkdir code && curl -L https://github.com/smileszh/bulkrna-pipeline/archive/refs/tags/v0.7.2.tar.gz | tar -xz --strip-components 1 -C code
-```
+每个项目带一份自己的流程代码，放在项目的 `code/` 下，下载命令见 [README](../README.md#快速开始)，取的是最新发布的代码。解开后只有代码文件，不带 git，版本号写在 `code/VERSION` 里，每次运行都会记进结果。机器上没有 `curl` 时，也可以在浏览器里打开仓库主页，点 Code → Download ZIP，解压后把文件夹改名为 `code`。
 
-下载的是这一版的压缩包，解开后只有代码文件，不带 git；版本号写在 `code/VERSION` 里。机器上没有 `curl` 时，也可以在浏览器里打开仓库的 Tags 页面下载压缩包，解压后把文件夹改名为 `code`。
+`code/` 里的文件不要改。流程升级不影响旧项目，旧项目的 `code/` 停在当时的版本；想让旧项目改用新版，把它的 `code/` 换成新版本，从 `check` 重新运行。
 
-```bash
-bash code/run_pipeline.sh init .
-```
+### 项目结构
+
+`bash code/run_pipeline.sh init .` 建好 `data/` 和 `config.yaml`（已有 `config.yaml` 时不改动）。放好输入、跑完之后，项目是这样的：
 
 ```
 我的项目/
-├── code/                  流程代码，固定在下载的那个版本，不要改
+├── code/                  流程代码，固定在下载的那个版本
 ├── config.yaml            从模板复制来，按项目修改
-└── data/
-    ├── counts.tsv         表达矩阵（自己放进来）
-    └── sample_info.csv    样本信息表（自己放进来）
+├── data/
+│   ├── counts.tsv         表达矩阵（自己放进来）
+│   └── sample_info.csv    样本信息表（自己放进来）
+├── results/               全部结果，index.html 是报告
+└── work/
+    ├── logs/              每个阶段一份日志
+    └── objects/           阶段之间传递的中间对象
 ```
 
-运行之后项目里会多出 `results/`（结果和报告）和 `work/`（`logs/` 日志、`objects/` 中间对象）。
-
-每个项目带自己的一份代码，所以流程升级不影响旧项目。想让旧项目改用新版，把它的 `code/` 换成新版本再重新运行。
-
-### 输入的格式要求
+## 3. 输入格式
 
 - **表达矩阵**：第一列是基因 ID，其余每列一个样本，值是原始整数 counts。文件名以 `.csv` 结尾按逗号读，其余按制表符读，可以是 `.gz`。第一列之后只能是样本列，不能夹着基因名、基因长度等注释列。
 - **基因长度矩阵（Salmon 等才需要）**：上游是 Salmon、kallisto 这类按转录本定量的工具时，DESeq2 推荐的做法是用 tximport 汇总到基因，同时把每个样本里每个基因的平均转录本长度作为偏移量。这时表达矩阵放 tximport 的原始估计 counts（带小数，nf-core/rnaseq 的 `salmon.merged.gene_counts.tsv`），长度矩阵放 `salmon.merged.gene_lengths.tsv`，在 `input.gene_length_file` 里写上它的位置。格式和表达矩阵相同，基因和样本要一一对应。不要用 `gene_counts_length_scaled` 一类已经按长度校正过的矩阵配长度矩阵，那样会校正两次。featureCounts 的结果不需要这个文件。
@@ -66,14 +69,12 @@ bash code/run_pipeline.sh init .
 - **命名**：列名和组名用字母开头，由字母、数字、下划线和点组成，不要有空格。组名会拼成比较名和文件名，如 `Dex_vs_Untreated`。
 - 表达矩阵里多出来、样本表里没有的样本会被舍弃并给一条警告。想剔除某个样本，从样本表里删掉那一行。
 
-### 配置文件
+## 4. 配置文件
 
 `config.yaml` 每个字段后面都有注释，分成两部分：
 
-- **第一部分，每个项目都要填。** 标【必填】的 8 项：项目名、物种、两个输入文件的位置、分组列、对照组、处理组、设计公式。
+- **第一部分，每个项目都要填。** 标【必填】的 8 项：项目名、物种、两个输入文件的位置、分组列、对照组、处理组、设计公式。标【按需】的字段有那种情况才填，如批次、连续型协变量、关注基因。
 - **第二部分，默认值，一般不用改。** 过滤、QC、差异和富集的阈值。它们是分析方法上的选择，改了会改变结果，实际用的值都会写进报告。
-
-标【按需】的字段有那种情况才填，如批次、连续型协变量、关注基因。各节的内容：
 
 | 节 | 决定什么 |
 |---|---|
@@ -86,25 +87,31 @@ bash code/run_pipeline.sh init .
 | `enrichment` | 做哪几种富集，阈值，GO 是否合并近义条目 |
 | `runtime` | 线程数、随机种子 |
 
-可选项：
+几种常见情况：
 
 - **批次或配对**：在 `design.batch_column` 填列名，并把它写进公式，如 `~ batch + condition`，分组列放最后。
 - **连续型协变量**：年龄、RIN 这类数值协变量写进公式，并在 `design.continuous` 里列出，流程会把它们中心化、标准化。没有列出的变量一律按分类变量处理，所以数值编码的批次不要列进去。
 - **关注基因**：在 `deg.genes_of_interest` 里填基因名或基因 ID，会额外画出这些基因在各样本的标准化表达量，报告里多出“关注基因”一段。
 
-## 3. 运行
-
-一条命令跑完五个阶段，中间不停：
+## 5. 运行
 
 ```bash
-bash code/run_pipeline.sh .
+bash code/run_pipeline.sh .                  # 五个阶段连着跑完
+bash code/run_pipeline.sh . enrich report    # 只跑指定的阶段
 ```
 
-不写阶段等于 `all`。也可以只跑其中几个阶段，如改了富集参数后只重跑 `bash code/run_pipeline.sh . enrich report`。某个阶段失败时会打印日志的最后 20 行，完整日志在项目的 `work/logs/` 下。
+阶段依次是 `check`、`qc`、`deg`、`enrich`、`report`，不写阶段等于 `all`。每个阶段把给下一阶段用的对象存进 `work/objects/`，所以可以只跑后面几个阶段。但流程不比较文件新旧：**改了哪个阶段的参数，就从那个阶段往后都重跑**，否则后面的阶段读到的还是旧结果。
 
-用别的环境名时在前面加 `ENV_NAME=环境名`。
+| 改了什么 | 从哪个阶段重跑 |
+|---|---|
+| 输入文件、样本表、`project`、`input`、`design` | `check`（即全部重跑） |
+| `filter`、`qc` | `qc` |
+| `deg` | `deg` |
+| `enrichment` | `enrich` |
 
-## 4. 把关：只有数据出错才停
+某个阶段失败时会打印日志的最后 20 行并停止，完整日志在 `work/logs/` 下。线程数由 `runtime.threads` 决定；底层数学库固定单线程，免得在共享服务器上占满 CPU。用的不是默认环境时，在命令前加 `ENV_NAME=环境名`。
+
+## 6. 报告把关：只有数据出错才停
 
 分组在实验前就定了，流程默认一路跑完，把需要注意的地方标在报告里，由人看完报告再决定要不要重新分析。
 
@@ -122,8 +129,10 @@ bash code/run_pipeline.sh .
 | 数据检查 FAIL：数据本身有错，如样本表里的样本在表达矩阵中找不到、某组不足 2 个样本 | 修正输入数据或配置，从 `check` 重新运行。FAIL 在 `check` 阶段就会让流程停下 |
 | 前面某个阶段没有运行或运行失败，结果文件不全 | 看 `work/logs/` 里的日志，修好后重跑 |
 
-## 5. 交付
+## 7. 交付与追溯
 
 整个 `results/` 文件夹可以直接拷走或打包发送，`index.html` 用相对路径引用里面的图和表，离开项目目录也能打开。
 
-脚本按 rstyle 风格平铺书写，想逐段检查某一步时，可以在 RStudio 里打开 `code/workflow/scripts/` 下的脚本，把工作目录设为项目目录后逐段运行。
+每次运行都在 `results/00_Project_Info/` 留下这次用的流程版本、配置文件和样本表的副本、R 和全部包的版本，富集用的数据库版本在 `results/04_Enrichment/database_versions.txt`。半年后要回答“当时是怎么跑的”，看这两处，详见 [output.md](output.md)。
+
+想逐段检查某一步时，在 RStudio 里打开 `code/workflow/scripts/` 下的脚本，把工作目录设为项目目录后逐段运行。脚本按顺序读写 `work/objects/`，所以要先跑过它前面的阶段。
