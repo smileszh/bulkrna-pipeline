@@ -123,11 +123,13 @@ set_design_types <- function(sample_info, config) {
 
 # 物种对应的注释包与数据库代码 -------------------------------------------------
 
+# msigdb_db / hallmark：MSigDB 从 2022.1 起分人类（HS）和小鼠（MM）两部分，小鼠直接用原生的 MH 集合，不再从人类映射
+
 species_info <- function(species) {
   switch(
     species,
-    human = list(orgdb = "org.Hs.eg.db", kegg = "hsa", msigdb = "human", label = "人"),
-    mouse = list(orgdb = "org.Mm.eg.db", kegg = "mmu", msigdb = "mouse", label = "小鼠"),
+    human = list(orgdb = "org.Hs.eg.db", kegg = "hsa", msigdb = "human", msigdb_db = "HS", hallmark = "H", label = "人"),
+    mouse = list(orgdb = "org.Mm.eg.db", kegg = "mmu", msigdb = "mouse", msigdb_db = "MM", hallmark = "MH", label = "小鼠"),
     stop("暂不支持的物种：", species, "（目前支持 human / mouse）")
   )
 }
@@ -154,11 +156,11 @@ new_check <- function(check, status, detail) {
 # 待处理问题汇总 ---------------------------------------------------------------
 
 # 把数据检查的 FAIL / WARN、离群样本、标签不一致样本整理成一张表，供 QC 结束时提示和生成报告前把关。
-# WARN 和被标记的样本需要人工核实，核实后在 config 的 review 中确认；FAIL 不能确认，只能修正数据。
-# resolved = TRUE 表示已确认，全部 resolved 才会生成最终报告
+# WARN 需要人工核实，核实后在 config 的 review 中确认；FAIL 不能确认，只能修正数据。
+# 离群和标签不一致的样本只做标记、不阻断：分组在实验前就定了，样本一律保留，看完报告再决定要不要重新分析。
+# 所以样本这两类的 resolved 恒为 TRUE。resolved = TRUE 表示不需要再处理，全部 resolved 才会生成最终报告
 collect_issues <- function(config, res_dir = "results") {
   confirmed_checks <- unlist(config$review$confirmed_checks)
-  confirmed_samples <- unlist(config$review$confirmed_samples)
   read_if <- function(path) {
     path <- file.path(res_dir, path)
     if (file.exists(path)) readr::read_csv(path, show_col_types = FALSE) else NULL
@@ -183,7 +185,7 @@ collect_issues <- function(config, res_dir = "results") {
       source = "离群样本",
       item = outliers$sample,
       detail = paste0("与其他样本相关系数的中位数为 ", round(outliers$median_correlation, 4)),
-      resolved = outliers$sample %in% confirmed_samples
+      resolved = TRUE
     ))
   }
 
@@ -194,7 +196,7 @@ collect_issues <- function(config, res_dir = "results") {
       source = "分组标签不一致",
       item = mislabeled$sample,
       detail = paste0("标为 ", mislabeled$group, "，表达谱更接近 ", mislabeled$other_group, "（距离比 ", mislabeled$distance_ratio, "）"),
-      resolved = mislabeled$sample %in% confirmed_samples
+      resolved = TRUE
     ))
   }
   issues

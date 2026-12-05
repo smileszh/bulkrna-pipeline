@@ -130,37 +130,48 @@ if (isTRUE(enr$run_kegg)) {
   kegg_dir <- file.path(output_dir, "KEGG")
   dir.create(kegg_dir, showWarnings = FALSE)
 
-  ## 通路数据：优先在线读取，失败时改用 MSigDB 收录的 KEGG Legacy 通路 ----
+  ## 通路数据：在线读取，结果缓存在项目里 ----
 
-  # 服务器访问 KEGG 较慢，默认 60 秒超时不够。两种来源的通路集合不同，实际用的是哪一个记录在 kegg_source 里
-  options(timeout = 600)
-  kegg_online <- tryCatch(
-    clusterProfiler::download_KEGG(sp$kegg),
-    error = function(e) {
-      log_msg("在线读取 KEGG 失败，改用 MSigDB KEGG Legacy：", conditionMessage(e))
-      NULL
-    }
-  )
-  if (!is.null(kegg_online)) {
-    kegg_t2g <- kegg_online$KEGGPATHID2EXTID %>% purrr::set_names(c("term", "gene"))
-    kegg_t2n <- kegg_online$KEGGPATHID2NAME %>% purrr::set_names(c("term", "name"))
-    kegg_source <- paste("KEGG REST API, accessed", format(Sys.Date()))
+  # 第一次运行时从 KEGG REST API 下载，存进 work/objects/，以后重跑同一项目都用这份缓存，保证前后结果一致；
+  # 想换成最新的 KEGG，删掉缓存文件再运行。服务器访问 KEGG 较慢，默认 60 秒超时不够。
+  # 读取失败且没有缓存时跳过 KEGG，不换用其他来源（MSigDB 的 KEGG Legacy 是冻结的旧版，且只有人类版）
+  kegg_cache <- file.path("work/objects", paste0("kegg_", sp$kegg, ".rds"))
+  kegg_data <- if (file.exists(kegg_cache)) {
+    readRDS(kegg_cache)
   } else {
-    kegg_legacy <- msigdbr::msigdbr(db_species = "HS", species = sp$msigdb, collection = "C2", subcollection = "CP:KEGG_LEGACY")
-    kegg_t2g <- kegg_legacy %>% dplyr::transmute(term = gs_name, gene = as.character(ncbi_gene)) %>% dplyr::distinct()
-    kegg_t2n <- kegg_legacy %>% dplyr::distinct(term = gs_name) %>% dplyr::mutate(name = str_replace_all(str_remove(term, "^KEGG_"), "_", " "))
-    kegg_source <- paste0("MSigDB C2:CP:KEGG_LEGACY (msigdbr ", packageVersion("msigdbr"), ")")
+    options(timeout = 600)
+    tryCatch(
+      {
+        kd <- clusterProfiler::download_KEGG(sp$kegg)
+        kd <- list(
+          t2g = kd$KEGGPATHID2EXTID %>% purrr::set_names(c("term", "gene")),
+          t2n = kd$KEGGPATHID2NAME %>% purrr::set_names(c("term", "name")),
+          accessed = format(Sys.Date())
+        )
+        saveRDS(kd, kegg_cache)
+        kd
+      },
+      error = function(e) {
+        log_msg("在线读取 KEGG 失败，跳过 KEGG 富集：", conditionMessage(e))
+        NULL
+      }
+    )
   }
+  kegg_source <- if (is.null(kegg_data)) "not run (KEGG REST API unavailable)" else paste("KEGG REST API, accessed", kegg_data$accessed)
 
   ## 富集 ----
 
   for (direction in names(gene_sets)) {
+    if (is.null(kegg_data)) {
+      enrich_summary <- bind_rows(enrich_summary, tibble::tibble(analysis = "KEGG", direction = direction, n_genes = length(gene_sets[[direction]]), n_significant = NA_integer_))
+      next
+    }
     ekegg <- if (length(gene_sets[[direction]]) >= 5) {
       enricher(
         gene = gene_sets[[direction]],
         universe = universe,
-        TERM2GENE = kegg_t2g,
-        TERM2NAME = kegg_t2n,
+        TERM2GENE = kegg_data$t2g,
+        TERM2NAME = kegg_data$t2n,
         pvalueCutoff = 1,
         qvalueCutoff = 1,
         minGSSize = enr$min_gs_size,
@@ -191,8 +202,8 @@ if (isTRUE(enr$run_gsea_hallmark)) {
 
   ## 基因集与排序列表 ----
 
-  # 小鼠使用 MSigDB 人类基因集的同源映射（db_species = "HS"）
-  hallmark <- msigdbr::msigdbr(db_species = "HS", species = sp$msigdb, collection = "H") %>%
+  # 人类用 MSigDB 的 H，小鼠用 MSigDB 小鼠库原生的 MH（db_species = "MM"），不再从人类同源映射
+  hallmark <- msigdbr::msigdbr(db_species = sp$msigdb_db, species = sp$msigdb, collection = sp$hallmark) %>%
     dplyr::transmute(term = gs_name, gene = as.character(ncbi_gene)) %>%
     dplyr::distinct()
 
@@ -267,6 +278,7 @@ writeLines(
   c(
     paste("KEGG source:", kegg_source),
     paste("msigdbr:", packageVersion("msigdbr")),
+    paste0("MSigDB Hallmark: ", sp$hallmark, " (", msigdbr::msigdbr_collections(db_species = sp$msigdb_db)$db_version[1], ")"),
     paste("clusterProfiler:", packageVersion("clusterProfiler")),
     paste0(sp$orgdb, ": ", packageVersion(sp$orgdb))
   ),

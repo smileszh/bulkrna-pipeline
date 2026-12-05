@@ -17,6 +17,14 @@ counts_path <- config$input$counts_file
 counts_delim <- if (grepl("\\.csv(\\.gz)?$", counts_path)) "," else "\t"
 raw_counts <- readr::read_delim(counts_path, delim = counts_delim, show_col_types = FALSE)
 
+# 基因长度矩阵（可选）：Salmon 等经 tximport 汇总后的平均转录本长度，格式与表达矩阵相同。
+# 提供后差异分析用 DESeqDataSetFromTximport() 把长度作为偏移量放进模型
+length_path <- config$input$gene_length_file
+has_length <- !is.null(length_path) && nzchar(length_path)
+raw_length <- if (has_length && file.exists(length_path)) {
+  readr::read_delim(length_path, delim = if (grepl("\\.csv(\\.gz)?$", length_path)) "," else "\t", show_col_types = FALSE)
+} else NULL
+
 sample_info <- readr::read_csv(config$input$sample_info_file, show_col_types = FALSE)
 if (!"sample" %in% colnames(sample_info)) stop("sample_info 缺少 sample 列")
 
@@ -181,21 +189,25 @@ col_sums <- colSums(count_mat, na.rm = TRUE)
 looks_like_tpm <- all(abs(col_sums - 1e6) / 1e6 < 0.02)
 allow_rounding <- isTRUE(config$input$allow_rounding)
 
+# 提供了基因长度矩阵时，表达矩阵应是 tximport 的估计 counts（countsFromAbundance = "no"），带小数是正常的，
+# 取整与 DESeqDataSetFromTximport() 的做法相同，不算问题
 int_status <- case_when(
   looks_like_tpm ~ "FAIL",
   is_integer_counts ~ "PASS",
+  has_length ~ "PASS",
   allow_rounding ~ "WARN",
   TRUE ~ "FAIL"
 )
 int_detail <- case_when(
   looks_like_tpm ~ "每个样本列和约为 1e6，疑似 TPM 或 CPM，不能用于 DESeq2",
   is_integer_counts ~ "全部为整数 counts",
+  has_length ~ "tximport 估计 counts，已取整（与 DESeqDataSetFromTximport 相同）",
   allow_rounding ~ "存在非整数，已按配置四舍五入（如 RSEM expected count）",
   TRUE ~ "存在非整数，可能是标准化数据；如确认是 expected count，可在 config 中设 allow_rounding: true"
 )
 checks <- bind_rows(checks, new_check("原始整数 counts", int_status, int_detail))
 
-if (int_status == "WARN") count_mat <- round(count_mat)
+if (!is_integer_counts && int_status != "FAIL") count_mat <- round(count_mat)
 
 ## 测序深度差异 ----
 
@@ -224,18 +236,58 @@ if (is.null(id_type) || id_type == "auto") {
   )
 }
 
-# Ensembl ID 去掉版本号后缀（如 ENSG00000000003.15）
-if (id_type == "ENSEMBL") rownames(count_mat) <- sub("\\.[0-9]+$", "", rownames(count_mat))
+# Ensembl ID 去掉版本号后缀（如 ENSG00000000003.15）。GENCODE 人类注释里拟常染色体区（PAR）在 Y 上的拷贝
+# 写成 ENSG00000002586.20_PAR_Y，把 _PAR_Y 一并去掉，下面和 X 上的拷贝按同一个 ID 合并
+clean_ensembl <- function(ids) sub("\\.[0-9]+$", "", sub("_PAR_Y$", "", ids))
+is_par_y <- if (id_type == "ENSEMBL") grepl("_PAR_Y$", rownames(count_mat)) else rep(FALSE, nrow(count_mat))
+if (id_type == "ENSEMBL") rownames(count_mat) <- clean_ensembl(rownames(count_mat))
 
 ## 重复 ID 合并 ----
 
-n_dup <- sum(duplicated(rownames(count_mat)))
-if (n_dup > 0) count_mat <- rowsum(count_mat, group = rownames(count_mat), reorder = FALSE)
+# PAR_Y 拷贝的合并是预期内的，不算重复；其余重复 ID 报 WARN
+n_par_y <- sum(is_par_y)
+n_dup <- sum(duplicated(rownames(count_mat)[!is_par_y]))
+if (anyDuplicated(rownames(count_mat))) count_mat <- rowsum(count_mat, group = rownames(count_mat), reorder = FALSE)
 
 checks <- bind_rows(
   checks,
-  new_check("重复基因 ID", if (n_dup > 0) "WARN" else "PASS", paste0(n_dup, " 个重复 ID", if (n_dup > 0) "，已按 ID 求和合并" else ""))
+  new_check(
+    "重复基因 ID",
+    if (n_dup > 0) "WARN" else "PASS",
+    paste0(
+      n_dup, " 个重复 ID", if (n_dup > 0) "，已按 ID 求和合并" else "",
+      if (n_par_y > 0) paste0("；另有 ", n_par_y, " 个 PAR_Y 拷贝已并入 X 染色体上的同名基因") else ""
+    )
+  )
 )
+
+## 基因长度矩阵 ----
+
+# 行（基因）和列（样本）要与表达矩阵一一对应，长度必须为正数。ID 的清理与合并和表达矩阵相同，
+# 合并后的长度取平均
+length_mat <- NULL
+if (has_length) {
+  length_problem <- if (is.null(raw_length)) paste0("找不到文件 ", length_path) else {
+    lm <- as.matrix(raw_length[, -1])
+    ids <- as.character(raw_length[[1]])
+    if (id_type == "ENSEMBL") ids <- clean_ensembl(ids)
+    lm <- rowsum(lm, group = ids, reorder = FALSE) / as.vector(rowsum(rep(1, length(ids)), group = ids, reorder = FALSE))
+    c(
+      if (length(setdiff(colnames(count_mat), colnames(lm))) > 0) paste0("缺少样本：", paste(setdiff(colnames(count_mat), colnames(lm)), collapse = ", ")),
+      if (length(setdiff(rownames(count_mat), rownames(lm))) > 0) paste0("缺少 ", length(setdiff(rownames(count_mat), rownames(lm))), " 个基因"),
+      if (anyNA(lm) || any(lm <= 0, na.rm = TRUE)) "存在缺失值、0 或负值"
+    )
+  }
+  if (length(length_problem) == 0) length_mat <- lm[rownames(count_mat), colnames(count_mat), drop = FALSE]
+  checks <- bind_rows(
+    checks,
+    new_check(
+      "基因长度矩阵",
+      if (length(length_problem) > 0) "FAIL" else "PASS",
+      if (length(length_problem) > 0) paste(length_problem, collapse = "；") else "与表达矩阵一致，差异分析中作为偏移量校正样本间的长度偏差"
+    )
+  )
+}
 
 ## 注释到 SYMBOL / ENTREZID / ENSEMBL ----
 
@@ -291,7 +343,7 @@ print(checks, n = Inf)
 ## 清洗后的输入对象 ----
 
 saveRDS(
-  list(counts = count_mat, sample_info = sample_info, gene_anno = gene_anno, id_type = id_type),
+  list(counts = count_mat, lengths = length_mat, sample_info = sample_info, gene_anno = gene_anno, id_type = id_type),
   "work/objects/01_input.rds"
 )
 

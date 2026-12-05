@@ -59,12 +59,26 @@ readr::write_csv(filter_summary, file.path(output_dir, "gene_filter_summary.csv"
 
 ## DESeq2 size factor 标准化 ----
 
-dds <- DESeqDataSetFromMatrix(
-  countData = count_filt,
-  colData = sample_info,
-  design = as.formula(config$design$formula)
-)
+# 提供了基因长度矩阵时按 tximport 的方式建对象：counts 之外再放入各样本的平均转录本长度（avgTxLength），
+# estimateSizeFactors() 会据此算出逐基因、逐样本的标准化因子，作为偏移量进入模型
+dds <- if (is.null(input$lengths)) {
+  DESeqDataSetFromMatrix(
+    countData = count_filt,
+    colData = sample_info,
+    design = as.formula(config$design$formula)
+  )
+} else {
+  DESeqDataSetFromTximport(
+    list(counts = count_filt, length = input$lengths[rownames(count_filt), colnames(count_filt), drop = FALSE], countsFromAbundance = "no"),
+    colData = sample_info,
+    design = as.formula(config$design$formula)
+  )
+}
 dds <- estimateSizeFactors(dds)
+
+# 有长度偏移量时 DESeq2 只有逐基因的 normalizationFactors，没有 sizeFactors；
+# 样本 QC 表里用各样本标准化因子的几何均值代替，含义同 size factor
+sample_size_factor <- if (is.null(sizeFactors(dds))) exp(colMeans(log(normalizationFactors(dds)))) else sizeFactors(dds)
 
 ## VST ----
 
@@ -111,7 +125,7 @@ qc_metrics <- tibble::tibble(
   group = sample_info[colnames(count_mat), d$group],
   library_size = colSums(count_mat),
   detected_genes = colSums(count_mat > 0),
-  size_factor = sizeFactors(dds)[colnames(count_mat)],
+  size_factor = sample_size_factor[colnames(count_mat)],
   median_correlation = median_cor[colnames(count_mat)],
   outlier_cutoff = cor_cutoff,
   outlier_flag = median_cor[colnames(count_mat)] < cor_cutoff
@@ -303,10 +317,17 @@ readr::write_csv(label_check, file.path(output_dir, "label_consistency.csv"))
 # 待处理问题提示 ---------------------------------------------------------------
 # 到这里为止发现的问题都要人工核实；有未确认的问题时，report 阶段不会生成最终报告
 
-pending <- collect_issues(config) %>% dplyr::filter(!resolved)
+# 离群和标签不一致的样本只做提示，样本照常保留、流程继续，报告里会标出来；数据检查的 WARN 仍要确认
+issues <- collect_issues(config)
+pending <- issues %>% dplyr::filter(!resolved)
 if (nrow(pending) > 0) {
-  log_msg("有 ", nrow(pending), " 个问题需要核实。核实无误的，把检查项名称写进 config 的 review$confirmed_checks，把样本名写进 review$confirmed_samples：")
+  log_msg("有 ", nrow(pending), " 个数据检查问题需要核实。核实无误的，把检查项名称写进 config 的 review$confirmed_checks：")
   message(paste(format_issues(pending), collapse = "\n"))
+}
+flagged <- issues %>% dplyr::filter(source %in% c("离群样本", "分组标签不一致"))
+if (nrow(flagged) > 0) {
+  log_msg("以下样本被标记，已保留并继续分析，报告中会标出：")
+  message(paste(format_issues(flagged), collapse = "\n"))
 }
 
 if (ncol(count_mat) < 6) log_msg("样本少于 6 个，离群判定所用的中位数和 MAD 不稳定，结果仅供参考，请以 PCA 和相关性热图为准")

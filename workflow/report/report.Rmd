@@ -22,9 +22,9 @@ output:
 ---
 
 ```{r setup, include = FALSE}
-# 由 workflow/scripts/05_report.R 渲染，传入三个对象：cfg（配置）、d（两组比较的设计信息）、issues（已确认的问题）。
-# 这份报告只在所有问题都已处理后才会渲染，所以正文只陈述结果，
-# 不出现“请核实”“重新运行”这类给分析者的操作提示
+# 由 workflow/scripts/05_report.R 渲染，传入三个对象：cfg（配置）、d（两组比较的设计信息）、issues（问题表）。
+# 数据检查的问题都确认过才会渲染；离群、标签不一致的样本只做标记，样本照常保留、参与分析，正文如实标出。
+# 正文只陈述结果，不出现“请核实”“重新运行”这类给分析者的操作提示
 knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE)
 library(tidyverse)
 library(htmltools)
@@ -92,7 +92,10 @@ group_n <- table(factor(sample_info[[d$group]], levels = d$levels))
 min_samples <- if (identical(cfg$filter$min_samples, "smallest_group")) min(group_n) else cfg$filter$min_samples
 n_kept <- as.integer(filter_sum$value[filter_sum$item == "保留基因数"])
 n_note <- sum(checks$status == "WARN")
-confirmed_samples <- unique(issues$item[issues$source != "数据检查 WARN"])
+flagged_samples <- unique(issues$item[issues$source %in% c("离群样本", "分组标签不一致")])
+has_length <- nzchar(cfg$input$gene_length_file %||% "")
+kegg_src <- if (!is.null(enr_sum)) sub("^KEGG source: ", "", grep("^KEGG source:", readLines(file.path(res_dir, "04_Enrichment/database_versions.txt")), value = TRUE)[1]) else NA_character_
+kegg_ran <- isTRUE(enr$run_kegg) && !is.na(kegg_src) && startsWith(kegg_src, "KEGG REST API")
 use_shrunk <- cfg$deg$lfc_for_threshold == "shrunk"
 lfc_word <- if (use_shrunk) "收缩后的 |log2FC|" else "|log2FC|"
 continuous_vars <- unlist(cfg$design$continuous)
@@ -140,8 +143,8 @@ out_html(tags$div(
   class = "qc-line",
   tags$span(class = "pass", paste0(nrow(checks), " 项数据检查全部通过")),
   if (n_note > 0) tags$span(class = "note", paste0("其中 ", n_note, " 项经核实确认")),
-  if (length(confirmed_samples) > 0) {
-    tags$span(class = "note", paste0(length(confirmed_samples), " 个样本经核实后保留"))
+  if (length(flagged_samples) > 0) {
+    tags$span(class = "note", paste0(length(flagged_samples), " 个样本被标记，已保留"))
   } else {
     tagList(tags$span(class = "pass", "无离群样本"), tags$span(class = "pass", "分组标签一致"))
   }
@@ -155,8 +158,8 @@ cat(
   "1. 共 ", nrow(sample_info), " 个样本：", paste0(names(group_n), " ", group_n, " 个", collapse = "，"), "。比较 ", d$treatment, "（处理组）相对 ", d$control, "（对照组）的表达变化，设计公式为 `", cfg$design$formula, "`。\n",
   "2. 输入数据通过全部 ", nrow(checks), " 项检查", if (n_note > 0) paste0("，其中 ", n_note, " 项提示已核实确认") else "", "。\n",
   "3. 低表达过滤后保留 ", fmt_int(n_kept), " 个基因用于分析。",
-  if (length(confirmed_samples) > 0) {
-    paste0("样本质量评估中 ", length(confirmed_samples), " 个样本被提示，经核实后保留（见第 2 节）。\n")
+  if (length(flagged_samples) > 0) {
+    paste0("样本质量评估中 ", length(flagged_samples), " 个样本被标记为疑似离群或与分组不一致，按实验设计保留并参与分析（见第 2 节）。\n")
   } else {
     "样本质量评估未发现离群样本，各样本的表达谱与分组标签一致。\n"
   },
@@ -171,16 +174,17 @@ cat(
 param_tbl <- tribble(
   ~步骤, ~方法, ~参数,
   "低表达过滤", "按 counts 阈值与样本数过滤", paste0("至少 ", min_samples, " 个样本 counts ≥ ", cfg$filter$min_count),
-  "标准化", "DESeq2 median-of-ratios；方差稳定变换（VST）用于样本质量评估与热图", "PCA 使用方差最大的 500 个基因",
+  "标准化", paste0("DESeq2 median-of-ratios", if (has_length) "，并以 tximport 的平均转录本长度作为偏移量" else "", "；方差稳定变换（VST）"),
+  paste0("样本质量评估用不参考分组的 VST（blind），PCA 使用方差最大的 500 个基因；差异基因热图用参考设计的 VST", if (!is.null(d$batch)) paste0("，并去除 ", d$batch, " 效应") else ""),
   "差异分析", "DESeq2 负二项广义线性模型，Wald 检验，Benjamini-Hochberg 校正",
   paste0(
     "设计公式 ", cfg$design$formula, "；对照组 ", d$control,
     if (length(continuous_vars) > 0) paste0("；连续型协变量 ", paste(continuous_vars, collapse = "、"), "（中心化、标准化）") else ""
   ),
   "log2FC 收缩", "apeglm", if (use_shrunk) "用于差异基因判定、排序与作图" else "用于排序与作图",
-  "差异基因判定", "", paste0("padj < ", cfg$deg$padj_cutoff, "，", lfc_word, " ≥ ", cfg$deg$log2fc_cutoff),
+  "差异基因判定", "检验之后按倍数筛选", paste0("padj < ", cfg$deg$padj_cutoff, "，", lfc_word, " ≥ ", cfg$deg$log2fc_cutoff, "。padj 检验的是 log2FC 是否为 0，倍数阈值是检验之后的筛选，FDR 只对前者成立"),
   "GO / KEGG 富集", "过表达分析（超几何检验），上调、下调基因分别分析", "背景为参与检验的全部基因",
-  "GSEA", "MSigDB Hallmark 基因集", "全部检验基因按 Wald 统计量排序"
+  "GSEA", paste0("MSigDB Hallmark 基因集（", if (cfg$project$species == "mouse") "小鼠原生 MH" else "H", "）"), "全部检验基因按 Wald 统计量排序"
 )
 if (is.null(enr_sum)) param_tbl <- param_tbl %>% dplyr::filter(!步骤 %in% c("GO / KEGG 富集", "GSEA"))
 knitr::kable(param_tbl)
@@ -190,7 +194,9 @@ knitr::kable(param_tbl)
 
 # 1 数据检查
 
-输入为原始 counts 表达矩阵与样本信息表。差异分析之前，逐项检查数据是否满足 DESeq2 的前提。
+```{r checkintro, results = "asis"}
+cat(if (has_length) "输入为 tximport 汇总的基因估计 counts、平均转录本长度矩阵与样本信息表。" else "输入为原始 counts 表达矩阵与样本信息表。", "差异分析之前，逐项检查数据是否满足 DESeq2 的前提。\n")
+```
 
 ```{r checks}
 checks %>%
@@ -257,7 +263,7 @@ n_flag <- sum(label_check$label_flag)
 if (n_flag == 0) {
   cat("全部 ", nrow(label_check), " 个样本的表达谱与其分组一致，距离比为 ", min(label_check$distance_ratio), " 至 ", max(label_check$distance_ratio), "。\n\n", sep = "")
 } else {
-  cat(n_flag, " 个样本的距离比超过阈值，已对照实验记录核实，标签无误，予以保留。\n\n", sep = "")
+  cat(n_flag, " 个样本的距离比超过阈值，表达谱更接近另一组。分组按实验设计保留，这些样本照常参与分析。\n\n", sep = "")
 }
 label_check %>%
   dplyr::arrange(dplyr::desc(distance_ratio)) %>%
@@ -267,7 +273,7 @@ label_check %>%
     到本组中心的距离 = round(dist_own, 1),
     到另一组中心的距离 = round(dist_other, 1),
     距离比 = distance_ratio,
-    结论 = if_else(label_flag, pill("已核实", "note"), pill("一致", "pass"))
+    结论 = if_else(label_flag, pill("更接近另一组", "note"), pill("一致", "pass"))
   ) %>%
   knitr::kable(escape = FALSE) %>%
   print()
@@ -288,7 +294,7 @@ qc_metrics %>%
     检出基因数 = detected_genes,
     `size factor` = round(size_factor, 3),
     相关系数中位数 = round(median_correlation, 4),
-    离群 = if_else(outlier_flag, "是（已核实）", "否")
+    离群 = if_else(outlier_flag, "是", "否")
   ) %>%
   dt(n = 20)
 ```
@@ -298,7 +304,7 @@ n_out <- sum(qc_metrics$outlier_flag)
 cat(
   "“相关系数中位数”是该样本与其余各样本相关系数的中位数。它比全体样本的中位数低出 3 倍 MAD 以上，且降幅不小于 ",
   cfg$qc$outlier_min_drop %||% 0.02, " 时判为离群，本项目的判定线为 ", round(qc_metrics$outlier_cutoff[1], 4), "。",
-  if (n_out == 0) "本项目没有离群样本。" else paste0("本项目有 ", n_out, " 个样本低于判定线，经核实后保留。"),
+  if (n_out == 0) "本项目没有离群样本。" else paste0("本项目有 ", n_out, " 个样本低于判定线，按实验设计保留并参与分析。"),
   if (nrow(qc_metrics) < 6) "本项目样本数较少，该指标的稳定性有限，样本质量主要依据 PCA 与相关性热图判断。" else "",
   "\n",
   sep = ""
@@ -320,7 +326,7 @@ out_html(tagList(
     fig(file.path(deg_dir, paste0(d$name, "_volcano.png")), "火山图。虚线为差异基因的判定阈值，标出上调、下调各 10 个最显著的基因", "100%"),
     fig(file.path(deg_dir, paste0(d$name, "_MA.png")), "MA 图。横轴为平均表达量，纵轴为 log2FC", "100%")
   ),
-  fig(heat_png, paste0("最显著的 ", min(cfg$deg$heatmap_top_n, nrow(deg)), " 个差异基因的表达热图（VST 表达值按行 Z-score）"), "55%")
+  fig(heat_png, paste0("最显著的 ", min(cfg$deg$heatmap_top_n, nrow(deg)), " 个差异基因的表达热图（参考设计的 VST 表达值", if (!is.null(d$batch)) paste0("，已去除 ", d$batch, " 效应，仅用于展示") else "", "，按行 Z-score）"), "55%")
 ))
 ```
 
@@ -405,7 +411,7 @@ if (isTRUE(enr$run_go)) {
 
 if (isTRUE(enr$run_kegg)) {
   cat("## KEGG 通路\n\n")
-  ora_figs("KEGG", "KEGG", "KEGG 通路")
+  if (kegg_ran) ora_figs("KEGG", "KEGG", "KEGG 通路") else cat("KEGG 富集未运行：分析时无法连接 KEGG 数据库。\n\n")
 }
 
 if (isTRUE(enr$run_gsea_hallmark)) {
@@ -456,10 +462,14 @@ join_en <- function(x) if (length(x) <= 2) paste(x, collapse = " and ") else pas
 
 ## 数据处理与样本 QC
 m_qc <- paste0(
-  "Raw gene-level read counts were analyzed in R (v", as.character(getRversion()), ") with DESeq2 (v", pv("DESeq2"), "). ",
+  if (has_length) {
+    paste0("Gene-level estimated counts and average transcript lengths summarized with tximport were imported into DESeq2 (v", pv("DESeq2"), ") with DESeqDataSetFromTximport in R (v", as.character(getRversion()), "), so that differences in transcript length across samples were modeled as offsets. ")
+  } else {
+    paste0("Raw gene-level read counts were analyzed in R (v", as.character(getRversion()), ") with DESeq2 (v", pv("DESeq2"), "). ")
+  },
   "Genes with at least ", cfg$filter$min_count, " counts in at least ", min_samples, " samples were retained. ",
-  "Size factors were estimated by the median-of-ratios method, and a variance-stabilizing transformation (blind to the experimental design) was used for sample-level quality control, principal component analysis (500 most variable genes) and heatmaps. ",
-  if (!is.null(d$batch)) paste0("For visualization only, the effect of ", d$batch, " was removed from the transformed values with limma removeBatchEffect (v", pv("limma"), "); differential testing used the unadjusted counts. ") else ""
+  "Size factors were estimated by the median-of-ratios method. A variance-stabilizing transformation blind to the experimental design was used for sample-level quality control and principal component analysis (500 most variable genes); for the heatmap of differentially expressed genes, the transformation used the dispersion trend fitted under the design. ",
+  if (!is.null(d$batch)) paste0("For visualization only, the effect of ", d$batch, " was removed from the transformed values with limma removeBatchEffect (v", pv("limma"), "); differential testing used the unadjusted counts with ", d$batch, " in the design. ") else ""
 )
 
 ## 差异分析
@@ -470,17 +480,17 @@ m_deg <- paste0(
   "Genes with adjusted p < ", cfg$deg$padj_cutoff, " and ",
   if (use_shrunk) "shrunken" else "unshrunken (maximum-likelihood)",
   " |log2 fold change| ≥ ", cfg$deg$log2fc_cutoff, " were considered differentially expressed",
-  if (use_shrunk) ". " else "; shrunken fold changes were used for ranking and visualization only. "
+  if (use_shrunk) ". " else "; shrunken fold changes were used for ranking and visualization only. ",
+  "The fold-change cutoff was applied after testing; adjusted p-values refer to the null hypothesis of a zero log2 fold change. "
 )
 
 ## 富集分析：只写本次实际运行的部分，KEGG 写实际使用的数据来源
 m_enr <- ""
 if (!is.null(enr_sum)) {
-  kegg_src <- sub("^KEGG source: ", "", grep("^KEGG source:", readLines(file.path(res_dir, enr_dir, "database_versions.txt")), value = TRUE)[1])
+  hallmark_ver <- sub(".*\\((.*)\\)$", "\\1", grep("^MSigDB Hallmark:", readLines(file.path(res_dir, enr_dir, "database_versions.txt")), value = TRUE)[1])
   ora_db <- c(
     if (isTRUE(enr$run_go)) paste0("Gene Ontology (biological process, cellular component and molecular function; ", sp$orgdb, " v", pv(sp$orgdb), ")"),
-    if (isTRUE(enr$run_kegg) && startsWith(kegg_src, "KEGG REST API")) paste0("KEGG pathways (retrieved from the KEGG REST API on ", sub(".*accessed ", "", kegg_src), ")"),
-    if (isTRUE(enr$run_kegg) && startsWith(kegg_src, "MSigDB")) paste0("KEGG pathways (MSigDB C2 CP:KEGG_LEGACY collection, msigdbr v", pv("msigdbr"), ")")
+    if (kegg_ran) paste0("KEGG pathways (retrieved from the KEGG REST API on ", sub(".*accessed ", "", kegg_src), ")")
   )
   m_enr <- paste0(
     if (length(ora_db) > 0) paste0(
@@ -489,8 +499,8 @@ if (!is.null(enr_sum)) {
       if (isTRUE(enr$run_go) && simplify_go) paste0("For visualization, redundant GO terms were merged with the simplify function of clusterProfiler (semantic similarity cutoff ", enr$simplify_cutoff %||% 0.7, "). ") else ""
     ) else "",
     if (isTRUE(enr$run_gsea_hallmark)) paste0(
-      "Gene set enrichment analysis of MSigDB Hallmark gene sets (msigdbr v", pv("msigdbr"),
-      if (cfg$project$species == "mouse") ", mouse orthologs" else "",
+      "Gene set enrichment analysis of MSigDB ", if (cfg$project$species == "mouse") "mouse-native Hallmark (MH)" else "Hallmark (H)", " gene sets (",
+      hallmark_ver, "; msigdbr v", pv("msigdbr"),
       ") was performed with clusterProfiler on all tested genes ranked by the DESeq2 Wald statistic. "
     ) else "",
     "Gene sets with ", enr$min_gs_size, " to ", enr$max_gs_size, " genes were considered, and terms with adjusted p < ", enr$padj_cutoff, " were regarded as significant."

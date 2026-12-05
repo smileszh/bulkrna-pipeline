@@ -33,7 +33,7 @@ results/
 
 | 文件 | 内容 |
 |---|---|
-| `sample_qc_metrics.csv` | 每个样本一行：`library_size` 文库大小，`detected_genes` 检出基因数，`size_factor` DESeq2 的标准化因子，`median_correlation` 与其他样本相关系数的中位数，`outlier_cutoff` 离群阈值，`outlier_flag` 是否标记为离群 |
+| `sample_qc_metrics.csv` | 每个样本一行：`library_size` 文库大小，`detected_genes` 检出基因数，`size_factor` DESeq2 的标准化因子（提供了基因长度矩阵时为各基因标准化因子的几何均值），`median_correlation` 与其他样本相关系数的中位数，`outlier_cutoff` 离群阈值，`outlier_flag` 是否标记为离群 |
 | `label_consistency.csv` | 每个样本一行：`dist_own` 到本组中心的距离，`dist_other` 到另一组中心的距离，`distance_ratio` 两者之比，`label_flag` 是否标记为标签不一致，`n_pc` 用了几个主成分，`corrected_for` 计算前去除了哪个批次因素 |
 | `gene_filter_summary.csv` | 低表达过滤前后的基因数 |
 | `normalized_counts.csv` | DESeq2 标准化后的 counts，用于画单个基因的表达量 |
@@ -53,7 +53,7 @@ results/
 | `DEG_summary.csv` | 一行汇总：比较名、处理组、对照组、样本数、`genes_tested` 得到 padj 的基因数、上调数、下调数、差异基因总数、收缩方法 |
 | `Dex_vs_Untreated_all_genes.csv` | 全部检验过的基因，列的含义见下表 |
 | `Dex_vs_Untreated_DEG.csv`、`.xlsx` | 只含差异基因，列与上表相同；xlsx 方便直接发给合作者 |
-| `Dex_vs_Untreated_volcano`、`_MA`、`_top_heatmap` | 火山图、MA 图、最显著差异基因的热图 |
+| `Dex_vs_Untreated_volcano`、`_MA`、`_top_heatmap` | 火山图、MA 图、最显著差异基因的热图（热图用参考设计的 VST，即 `blind = FALSE`；有批次时去除批次，仅用于展示） |
 | `dispersion_estimates` | 离散度估计图，用来判断 DESeq2 的模型拟合是否正常 |
 | `genes_of_interest.csv`、图 | 关注基因在各样本的标准化表达量，只在配置了关注基因时生成 |
 
@@ -76,7 +76,7 @@ results/
 | 文件 | 内容 |
 |---|---|
 | `enrichment_summary.csv` | 每种分析一行：`analysis` 分析类型，`direction` 上调 / 下调 / Both，`n_genes` 输入基因数，`n_significant` 显著条目数。基因不足 5 个没有做时为空 |
-| `database_versions.txt` | KEGG 数据来源、msigdbr、clusterProfiler 和物种注释包的版本 |
+| `database_versions.txt` | KEGG 数据来源与读取日期、Hallmark 集合与 MSigDB 版本、msigdbr、clusterProfiler 和物种注释包的版本 |
 | `GO/…_GO_BP_Up.csv` 等 | GO 过表达分析的完整结果，三个本体（BP / CC / MF）乘上调、下调，共 6 份 |
 | `GO/…_simplified.csv` | 合并近义条目之后的显著结果，气泡图画的是这一份 |
 | `KEGG/…_KEGG_Up.csv`、`_Down.csv` | KEGG 过表达分析的完整结果 |
@@ -87,5 +87,6 @@ results/
 读结果时注意三点：
 
 - 过表达分析的背景是本次比较中得到 padj 的基因，不是全基因组，所以 `BgRatio` 的分母比全基因组小。
-- KEGG 优先在线读取；读取失败时改用 MSigDB 收录的 KEGG Legacy 通路，两者的通路集合不同。实际用的是哪个写在 `database_versions.txt` 里。
+- KEGG 在线读取，第一次读到的数据缓存在项目的 `work/objects/kegg_<物种代码>.rds`，以后重跑同一项目都用这份，读取日期写在 `database_versions.txt` 里。想换成最新的 KEGG，删掉缓存文件再运行。读取失败又没有缓存时跳过 KEGG，报告里写明未运行。
+- Hallmark 基因集：人类用 MSigDB 的 H，小鼠用 MSigDB 小鼠库原生的 MH，版本（如 `2026.1.Mm`）写在 `database_versions.txt` 里。
 - GSEA 不设差异阈值，全部检验过的基因按 Wald 统计量排序，所以差异基因很少时它仍然可能有结果。

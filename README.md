@@ -57,13 +57,13 @@ bash code/run_pipeline.sh env
 bash code/run_pipeline.sh init .
 ```
 
-**5. 跑数据检查和样本 QC，然后停下。** 看 `results/01_Data_Check/checks.csv` 有没有警告，看 `results/02_Sample_QC/` 里的 PCA 图和相关性热图，确认没有离群或标错的样本。
+**5. 跑数据检查和样本 QC，然后停下。** 看 `results/01_Data_Check/checks.csv` 有没有警告。离群、标签不一致的样本只做标记，不拦流程，报告里会标出来。
 
 ```bash
 bash code/run_pipeline.sh . check qc
 ```
 
-**6. 跑差异分析、富集分析，生成报告。** 报告是 `results/index.html`。有没确认的问题时不生成报告，原因写在 `results/report_blocked.txt`。
+**6. 跑差异分析、富集分析，生成报告。** 报告是 `results/index.html`。数据检查有没确认的警告时不生成报告，原因写在 `results/report_blocked.txt`。
 
 ```bash
 bash code/run_pipeline.sh . deg enrich report

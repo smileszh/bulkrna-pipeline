@@ -17,7 +17,6 @@ set.seed(config$runtime$seed)
 
 qc <- readRDS("work/objects/02_qc.rds")
 dds <- qc$dds
-vsd <- qc$vsd
 gene_anno <- readRDS("work/objects/01_input.rds")$gene_anno %>% dplyr::mutate(gene_id = as.character(gene_id))
 
 
@@ -185,8 +184,19 @@ top_genes <- deg_table %>%
   dplyr::slice_min(padj, n = config$deg$heatmap_top_n, with_ties = FALSE)
 
 if (nrow(top_genes) >= 2) {
+  # 热图属于下游展示，按 DESeq2 教程用 blind = FALSE 的 VST：借用已拟合的离散度趋势，组间差异大时不会被过度压缩。
+  # QC 阶段的 vsd 仍是 blind = TRUE。有批次时再用 removeBatchEffect 去掉批次（保护分组效应），让热图与检验模型一致；仅用于展示
+  vsd_de <- vst(dds, blind = FALSE)
+  if (!is.null(d$batch)) {
+    assay(vsd_de) <- limma::removeBatchEffect(
+      assay(vsd_de),
+      batch = vsd_de[[d$batch]],
+      design = model.matrix(as.formula(paste("~", d$group)), data = as.data.frame(colData(vsd_de)))
+    )
+  }
+
   # VST 表达值按行做 Z-score，只看每个基因在样本间的相对高低
-  heatmap_mat <- t(scale(t(assay(vsd)[top_genes$gene_id, , drop = FALSE])))
+  heatmap_mat <- t(scale(t(assay(vsd_de)[top_genes$gene_id, , drop = FALSE])))
   rownames(heatmap_mat) <- coalesce(top_genes$SYMBOL, top_genes$gene_id)
 
   ht_top <- Heatmap(

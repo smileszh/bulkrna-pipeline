@@ -24,6 +24,7 @@ input:
   sample_info_file: "data/sample_info.csv" # 【必填】样本信息表。必须有 sample 列，取值与表达矩阵的列名一致；只保留参与比较的两组样本
   gene_id_type: "auto"                     # 基因 ID 类型，auto 为自动识别；识别错了再改成 ENTREZID / ENSEMBL / SYMBOL
   allow_rounding: false                    # 【按需】counts 不是整数（如 RSEM expected count）时改成 true，四舍五入后继续；false 时直接报错
+  gene_length_file: null                   # 【按需】Salmon 等经 tximport 汇总时填基因长度矩阵（如 nf-core 的 salmon.merged.gene_lengths.tsv），格式同表达矩阵；表达矩阵配套用 tximport 的原始估计 counts（salmon.merged.gene_counts.tsv）。featureCounts 的结果填 null
 
 design:
   group_column: "treatment"       # 【必填】样本信息表中的分组列的列名
@@ -39,9 +40,9 @@ design:
 # ==========================================================================
 
 review:
-  # 流程提示的问题要逐条核实，核实后在这里确认。还有未确认的问题时，不会生成最终报告
+  # 数据检查的警告要逐条核实，核实后在这里确认。还有未确认的警告时，不会生成最终报告。
+  # 离群、标签不一致的样本只做标记，不需要在这里确认：样本照常保留，报告里会标出来
   confirmed_checks: []            # 【按需】已核实、可以接受的数据检查警告，填检查项名称，如 ["样本名匹配"]
-  confirmed_samples: []           # 【按需】被标记为离群或标签不一致、经核实无误决定保留的样本，填样本名
 
 
 # ==========================================================================

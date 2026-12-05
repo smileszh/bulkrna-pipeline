@@ -2,6 +2,18 @@
 
 每个版本一节，最新的在最上面。标“不兼容”的改动需要修改旧项目的配置或脚本才能继续使用。
 
+## v0.7（2026-12-05）
+
+对照 DESeq2、tximport、MSigDB 的官方推荐逐项核对后的修改。差异基因的判定和数量不变（回归测试 13 项全部通过）；小鼠项目的 Hallmark GSEA、差异基因热图会有变化。旧项目的 `config.yaml` 照常可用。
+
+- 差异基因热图改用参考设计的 VST（`blind = FALSE`，DESeq2 教程对下游展示的建议）；有批次时先用 `removeBatchEffect` 去掉批次，仅用于展示，与检验模型一致。QC 仍用 `blind = TRUE`。
+- 小鼠的 Hallmark 改用 MSigDB 小鼠库原生的 MH（`db_species = "MM"`），不再从人类同源映射。人类不变。`database_versions.txt` 和 Methods 写明 MSigDB 版本（如 `2026.1.Mm`）。
+- 新增可选的 `input.gene_length_file`：Salmon 等经 tximport 汇总时提供基因长度矩阵，用 `DESeqDataSetFromTximport()` 把长度作为偏移量放进模型（与 nf-core/differentialabundance 的 `feature_length_matrix` 相同）。数据检查新增“基因长度矩阵”一项。
+- KEGG 读取到的数据缓存在项目的 `work/objects/`，重跑同一项目结果一致。读取失败且没有缓存时跳过 KEGG 并在报告中写明，不再换用 MSigDB KEGG Legacy。
+- 离群、标签不一致的样本只做标记，不再拦住报告，样本照常保留、参与分析，报告中标出。`review.confirmed_samples` 去掉，旧配置里留着也不影响。
+- GENCODE 的 `_PAR_Y` 基因 ID 去掉后缀并入 X 上的同名基因，不算重复 ID、不报警。
+- 报告与 Methods 写明：倍数阈值是检验之后的筛选，padj 对应的是“log2FC 为 0”的原假设。
+
 ## v0.6.2（2026-12-05）
 
 分析结果不变，只改报告和图的样式。

@@ -61,6 +61,7 @@ bash code/run_pipeline.sh init .
 ### 输入的格式要求
 
 - **表达矩阵**：第一列是基因 ID，其余每列一个样本，值是原始整数 counts。文件名以 `.csv` 结尾按逗号读，其余按制表符读，可以是 `.gz`。第一列之后只能是样本列，不能夹着基因名、基因长度等注释列。
+- **基因长度矩阵（Salmon 等才需要）**：上游是 Salmon、kallisto 这类按转录本定量的工具时，DESeq2 推荐的做法是用 tximport 汇总到基因，同时把每个样本里每个基因的平均转录本长度作为偏移量。这时表达矩阵放 tximport 的原始估计 counts（带小数，nf-core/rnaseq 的 `salmon.merged.gene_counts.tsv`），长度矩阵放 `salmon.merged.gene_lengths.tsv`，在 `input.gene_length_file` 里写上它的位置。格式和表达矩阵相同，基因和样本要一一对应。不要用 `gene_counts_length_scaled` 一类已经按长度校正过的矩阵配长度矩阵，那样会校正两次。featureCounts 的结果不需要这个文件。
 - **样本信息表**：CSV。必须有 `sample` 列，取值与表达矩阵的列名逐字相同；还要有分组列，以及用到的批次列、协变量列。**只保留参与比较的两组样本**，分组列里出现第三种取值会报错。
 - **命名**：列名和组名用字母开头，由字母、数字、下划线和点组成，不要有空格。组名会拼成比较名和文件名，如 `Dex_vs_Untreated`。
 - 表达矩阵里多出来、样本表里没有的样本会被舍弃并给一条警告。想剔除某个样本，从样本表里删掉那一行。
@@ -78,11 +79,11 @@ bash code/run_pipeline.sh init .
 | 节 | 决定什么 |
 |---|---|
 | `project` | 项目名、物种、背景说明、分析人 |
-| `input` | 两个输入文件的位置，基因 ID 类型，非整数 counts 是否允许四舍五入 |
+| `input` | 输入文件的位置（Salmon 等还要基因长度矩阵），基因 ID 类型，非整数 counts 是否允许四舍五入 |
 | `design` | 分组列、对照组、处理组、批次列、设计公式、连续型协变量 |
 | `filter` | 低表达基因的过滤规则 |
 | `qc` | 离群样本和标签不一致的判定阈值 |
-| `review` | 核实过的警告和样本，见下文“把关” |
+| `review` | 核实过的数据检查警告，见下文“把关” |
 | `deg` | padj 和 log2FC 阈值，用收缩后还是未收缩的 log2FC，关注基因 |
 | `enrichment` | 做哪几种富集，阈值，GO 是否合并近义条目 |
 | `runtime` | 线程数、随机种子 |
@@ -101,7 +102,7 @@ bash code/run_pipeline.sh init .
 bash code/run_pipeline.sh . check qc
 ```
 
-看 `results/01_Data_Check/checks.csv` 有没有 WARN，看 `results/02_Sample_QC/` 里的 PCA 图、相关性热图、`sample_qc_metrics.csv`（离群）和 `label_consistency.csv`（标签一致性）。没问题再继续：
+看 `results/01_Data_Check/checks.csv` 有没有 WARN，需要的话确认后再继续。离群、标签不一致的样本只做标记，不会拦住流程，样本照常保留，报告里会标出来；看完报告再决定要不要改样本表重新分析。继续：
 
 ```bash
 bash code/run_pipeline.sh . deg enrich report
@@ -116,7 +117,6 @@ bash code/run_pipeline.sh . deg enrich report
 `results/index.html` 是最终报告，所以 `report` 阶段会先把关。出现下面任何一种情况都不生成报告，并把原因写进 `results/report_blocked.txt`，同时删掉旧报告：
 
 - 数据检查有 FAIL，或有还没确认的 WARN；
-- 有被标记为离群或分组标签不一致、还没确认的样本；
 - 前面某个阶段没有运行或运行失败，结果文件不全。
 
 处理办法：
@@ -125,11 +125,9 @@ bash code/run_pipeline.sh . deg enrich report
 |---|---|
 | 数据检查 FAIL | 修正输入数据或配置，从 `check` 重新运行 |
 | 数据检查 WARN，核实后可以接受 | 把检查项名称写进 `review.confirmed_checks` |
-| 样本标签写错了 | 改正 `sample_info.csv`，从 `check` 重新运行 |
-| 决定剔除某个样本 | 从 `sample_info.csv` 删掉那一行，从 `check` 重新运行 |
-| 被标记的样本核实无误，决定保留 | 把样本名写进 `review.confirmed_samples` |
 
-确认过的条目在报告里显示为“已确认”。
+
+确认过的检查项在报告里显示为“已确认”。离群、标签不一致的样本不在把关范围内：报告照常生成并标出这些样本。看完报告认为标签写错了，改正 `sample_info.csv`；决定剔除，从 `sample_info.csv` 删掉那一行；两种情况都从 `check` 重新运行。
 
 ## 5. 交付
 
