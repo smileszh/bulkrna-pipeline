@@ -68,6 +68,9 @@ save_ora <- function(ora, out_dir, file_stem, title, simplify = FALSE) {
   n_show <- min(15, nrow(ora@result))
   p <- dotplot(ora, showCategory = n_show, label_format = 45) +
     ggtitle(title) +
+    # 颜色表示 p.adjust：用单色蓝连续色阶（越深越显著），不用红蓝，红蓝在全部图里只表示上调、下调
+    scale_fill_gradient(low = report_palette$seq_dark, high = report_palette$seq_light) +
+    theme_report() +
     theme(
       plot.title = element_text(size = 12, face = "bold"),
       axis.text.y = element_text(size = 9, lineheight = 0.85)
@@ -229,9 +232,10 @@ if (isTRUE(enr$run_gsea_hallmark)) {
 
     p_nes <- ggplot(nes_df, aes(NES, pathway, fill = direction)) +
       geom_col(width = 0.7) +
-      scale_fill_manual(values = c(Activated = "#FF3B30", Suppressed = "#007AFF")) +
+      scale_fill_manual(values = c(Activated = report_palette$up, Suppressed = report_palette$down)) +
       labs(x = "Normalized enrichment score (NES)", y = NULL, fill = NULL, title = paste0(d$label, " | Hallmark GSEA (padj < ", padj_cut, ")")) +
-      theme_classic() +
+      theme_report() +
+      theme(panel.grid.major.y = element_blank()) +
       ggview::canvas(18, max(8, 0.45 * nrow(nes_df) + 3), "cm");p_nes
 
     ggview::save_ggplot(p_nes, file.path(gsea_dir, paste0(d$name, "_GSEA_Hallmark_NES.pdf")))

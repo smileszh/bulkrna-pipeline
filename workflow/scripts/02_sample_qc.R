@@ -127,8 +127,8 @@ p_lib <- ggplot(qc_metrics, aes(x = factor(sample, levels = sample), y = library
   geom_col(width = 0.7) +
   scale_fill_manual(values = d$colors) +
   labs(x = NULL, y = "Library size (million reads)", fill = NULL) +
-  theme_classic() +
-  theme(axis.text.x = element_text(angle = 45, hjust = 1)) +
+  theme_report() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1), panel.grid.major.x = element_blank()) +
   ggview::canvas(sample_plot_width, 9, "cm");p_lib
 
 ggview::save_ggplot(p_lib, file.path(output_dir, "library_size.pdf"))
@@ -140,8 +140,8 @@ p_det <- ggplot(qc_metrics, aes(x = factor(sample, levels = sample), y = detecte
   geom_col(width = 0.7) +
   scale_fill_manual(values = d$colors) +
   labs(x = NULL, y = "Detected genes (count > 0)", fill = NULL) +
-  theme_classic() +
-  theme(axis.text.x = element_text(angle = 45, hjust = 1)) +
+  theme_report() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1), panel.grid.major.x = element_blank()) +
   ggview::canvas(sample_plot_width, 9, "cm");p_det
 
 ggview::save_ggplot(p_det, file.path(output_dir, "detected_genes.pdf"))
@@ -161,8 +161,8 @@ p_box <- ggplot(expr_long, aes(x = sample, y = log2_expr, fill = group)) +
   geom_boxplot(outlier.size = 0.2, linewidth = 0.3) +
   scale_fill_manual(values = d$colors) +
   labs(x = NULL, y = "log2(normalized count + 1)", fill = NULL) +
-  theme_classic() +
-  theme(axis.text.x = element_text(angle = 45, hjust = 1)) +
+  theme_report() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1), panel.grid.major.x = element_blank()) +
   ggview::canvas(sample_plot_width, 9, "cm");p_box
 
 ggview::save_ggplot(p_box, file.path(output_dir, "expression_boxplot.pdf"))
@@ -180,7 +180,7 @@ pct_var <- round(100 * attr(pca_data, "percentVar"), 1)
 
 p_pca <- ggplot(pca_data, aes(PC1, PC2, color = .data[[d$group]])) +
   geom_point(aes(shape = if (!is.null(d$batch)) .data[[d$batch]] else NULL), size = 3) +
-  ggrepel::geom_text_repel(aes(label = name), size = 2.5, show.legend = FALSE, max.overlaps = 30) +
+  ggrepel::geom_text_repel(aes(label = name), size = 3.2, color = report_palette$label_2, show.legend = FALSE, max.overlaps = 30) +
   scale_color_manual(values = d$colors) +
   labs(
     x = paste0("PC1 (", pct_var[1], "%)"),
@@ -188,7 +188,7 @@ p_pca <- ggplot(pca_data, aes(PC1, PC2, color = .data[[d$group]])) +
     color = d$group,
     shape = d$batch
   ) +
-  theme_bw() +
+  theme_report() +
   ggview::canvas(16, 12, "cm");p_pca
 
 ggview::save_ggplot(p_pca, file.path(output_dir, "pca.pdf"))
@@ -214,7 +214,7 @@ if (!is.null(d$batch)) {
 
   p_pca_bc <- ggplot(pca_bc, aes(PC1, PC2, color = .data[[d$group]], shape = .data[[d$batch]])) +
     geom_point(size = 3) +
-    ggrepel::geom_text_repel(aes(label = name), size = 2.5, show.legend = FALSE, max.overlaps = 30) +
+    ggrepel::geom_text_repel(aes(label = name), size = 3.2, color = report_palette$label_2, show.legend = FALSE, max.overlaps = 30) +
     scale_color_manual(values = d$colors) +
     labs(
       x = paste0("PC1 (", pct_bc[1], "%)"),
@@ -222,7 +222,7 @@ if (!is.null(d$batch)) {
       color = d$group,
       shape = d$batch
     ) +
-    theme_bw() +
+    theme_report() +
     ggview::canvas(16, 12, "cm");p_pca_bc
 
   ggview::save_ggplot(p_pca_bc, file.path(output_dir, "pca_batch_removed.pdf"))
@@ -237,7 +237,7 @@ ht_cor <- Heatmap(
   name = "Pearson r",
   col = circlize::colorRamp2(
     c(min(sample_cor), (min(sample_cor) + 1) / 2, 1),
-    c("#007AFF", "#F5F5F7", "#FF3B30")
+    c(report_palette$down, report_palette$mid, report_palette$up)
   ),
   top_annotation = HeatmapAnnotation(df = sample_info[, pca_vars, drop = FALSE], col = anno_colors),
   row_names_gp = grid::gpar(fontsize = 8),

@@ -5,12 +5,12 @@ output:
     theme:
       version: 5
       bg: "#FFFFFF"
-      fg: "#1D1D1F"
-      primary: "#0071E3"
-      secondary: "#6E6E73"
-      base_font: '-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", "Microsoft YaHei", sans-serif'
-      heading_font: '-apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Helvetica Neue", "Microsoft YaHei", sans-serif'
-      code_font: 'SFMono-Regular, Menlo, Consolas, monospace'
+      fg: "#000000"
+      primary: "#1E6EF4"
+      secondary: "#6C6C70"
+      base_font: '-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Helvetica Neue", "Microsoft YaHei", "Segoe UI", sans-serif'
+      heading_font: '-apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Helvetica Neue", "Microsoft YaHei", "Segoe UI", sans-serif'
+      code_font: 'ui-monospace, "SF Mono", Menlo, Monaco, Consolas, monospace'
     toc: true
     toc_depth: 3
     toc_float:
@@ -52,7 +52,22 @@ flink <- function(path, label = basename(path)) tags$a(href = path, target = "_b
 # 在 results = "asis" 中输出 HTML：去掉换行缩进，否则 pandoc 会把缩进 4 格的行当成代码块
 out_html <- function(x) cat(gsub("\n\\s*", "", as.character(x)), "\n\n")
 read_res <- function(path) readr::read_csv(file.path(res_dir, path), show_col_types = FALSE)
-dt <- function(df, n = 10) DT::datatable(df, rownames = FALSE, options = list(pageLength = n, scrollX = TRUE, dom = "tip"), class = "compact stripe")
+# 表格：一页放得下就用普通表格，放不下才用可分页的 DataTables，界面文字用中文
+dt <- function(df, n = 10) {
+  if (nrow(df) <= n) return(knitr::kable(df))
+  DT::datatable(
+    df,
+    rownames = FALSE,
+    class = "compact stripe",
+    options = list(
+      pageLength = n, scrollX = TRUE, dom = "tip",
+      language = list(
+        info = "第 _START_–_END_ 行，共 _TOTAL_ 行", infoEmpty = "没有数据", zeroRecords = "没有匹配的行",
+        paginate = list(previous = "上一页", `next` = "下一页")
+      )
+    )
+  )
+}
 
 # p 值统一用科学计数法；小到超出双精度范围的写成 < 1e-300，而不是 0
 fmt_p <- function(p) case_when(is.na(p) ~ "NA", p < 1e-300 ~ "< 1e-300", TRUE ~ formatC(p, format = "e", digits = 1))
@@ -95,7 +110,8 @@ meta_item <- function(label, value) tags$div(tags$dt(label), tags$dd(value))
 out_html(tags$section(
   class = "hero",
   tags$p(class = "eyebrow", paste0("Bulk RNA-seq 差异分析报告 · ", d$label)),
-  tags$h1(class = "hero-title", cfg$project$name),
+  # 不用 h1：浮动目录会把所有 h1 收进去，标题就成了目录第一项；role 和 aria-level 让读屏软件仍把它当一级标题
+  tags$div(class = "hero-title", role = "heading", `aria-level` = "1", cfg$project$name),
   if (nzchar(cfg$project$description %||% "")) tags$p(class = "hero-lead", cfg$project$description),
   tags$dl(
     class = "hero-meta",
@@ -223,8 +239,8 @@ fig("02_Sample_QC/expression_boxplot.png", "标准化后各样本 log2(counts + 
 
 ```{r pca}
 tagList(
-  fig("02_Sample_QC/pca.png", "样本 PCA", "60%"),
-  if (!is.null(d$batch)) fig("02_Sample_QC/pca_batch_removed.png", paste0("去除 ", d$batch, " 效应后的 PCA。该校正仅用于展示，差异检验使用未校正的 counts，", d$batch, " 在设计公式中处理"), "60%")
+  fig("02_Sample_QC/pca.png", "样本 PCA", "75%"),
+  if (!is.null(d$batch)) fig("02_Sample_QC/pca_batch_removed.png", paste0("去除 ", d$batch, " 效应后的 PCA。该校正仅用于展示，差异检验使用未校正的 counts，", d$batch, " 在设计公式中处理"), "75%")
 )
 ```
 

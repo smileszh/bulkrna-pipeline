@@ -148,7 +148,7 @@ p_volcano <- ggplot(plot_df, aes(lfc_for_cut, -log10(padj))) +
   geom_point(aes(color = regulation), size = 0.8, alpha = 0.7) +
   geom_vline(xintercept = c(-lfc_cut, lfc_cut), linetype = "dashed", linewidth = 0.3) +
   geom_hline(yintercept = -log10(padj_cut), linetype = "dashed", linewidth = 0.3) +
-  ggrepel::geom_text_repel(data = label_genes, aes(label = SYMBOL), size = 2.5, max.overlaps = 50) +
+  ggrepel::geom_text_repel(data = label_genes, aes(label = SYMBOL), size = 3, color = report_palette$label, max.overlaps = 50) +
   scale_color_manual(
     values = regulation_colors,
     labels = c(
@@ -158,7 +158,7 @@ p_volcano <- ggplot(plot_df, aes(lfc_for_cut, -log10(padj))) +
     )
   ) +
   labs(x = lfc_label, y = "-log10(padj)", color = NULL, title = d$label) +
-  theme_bw() +
+  theme_report() +
   ggview::canvas(15, 12, "cm");p_volcano
 
 ggview::save_ggplot(p_volcano, paste0(file_stem, "_volcano.pdf"))
@@ -172,7 +172,7 @@ p_ma <- ggplot(plot_df, aes(baseMean, lfc_for_cut)) +
   scale_x_log10() +
   scale_color_manual(values = regulation_colors) +
   labs(x = "Mean of normalized counts", y = lfc_label, color = NULL, title = d$label) +
-  theme_bw() +
+  theme_report() +
   ggview::canvas(15, 11, "cm");p_ma
 
 ggview::save_ggplot(p_ma, paste0(file_stem, "_MA.pdf"))
@@ -192,7 +192,7 @@ if (nrow(top_genes) >= 2) {
   ht_top <- Heatmap(
     heatmap_mat,
     name = "Z-score",
-    col = circlize::colorRamp2(c(-2, 0, 2), c("#007AFF", "white", "#FF3B30")),
+    col = circlize::colorRamp2(c(-2, 0, 2), c(report_palette$down, report_palette$mid, report_palette$up)),
     top_annotation = HeatmapAnnotation(group = dds[[d$group]], col = list(group = d$colors)),
     row_names_gp = grid::gpar(fontsize = 6),
     column_names_gp = grid::gpar(fontsize = 7)
@@ -253,15 +253,14 @@ if (length(goi) > 0) {
 
     p_goi <- ggplot(goi_long, aes(group, norm_count + 1, color = group)) +
       geom_point(position = position_jitter(width = 0.12, height = 0, seed = 1), size = 1.8, alpha = 0.85) +
-      stat_summary(fun = median, fun.min = median, fun.max = median, geom = "crossbar", width = 0.5, linewidth = 0.3, color = "grey30") +
+      stat_summary(fun = median, fun.min = median, fun.max = median, geom = "crossbar", width = 0.5, linewidth = 0.3, color = report_palette$label) +
       scale_y_log10() +
       scale_color_manual(values = d$colors) +
       facet_wrap(~ gene, scales = "free_y", ncol = n_col) +
       labs(x = NULL, y = "Normalized count + 1") +
-      theme_bw() +
+      theme_report() +
       theme(
         axis.text.x = element_text(angle = 30, hjust = 1),
-        strip.background = element_rect(fill = "grey95", color = NA),
         strip.text = element_text(face = "bold.italic"),
         legend.position = "none"
       ) +

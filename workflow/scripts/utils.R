@@ -29,6 +29,20 @@ read_config <- function(path = "config.yaml") {
 
 
 
+# 报告配色 ---------------------------------------------------------------------
+
+# 取自 apple-tokens.css 的浅色部分（70_软件开发/apple-web-style/），与 report/style.css 一致。
+# up / down 是发散色阶的两端；gray / green 是两组的颜色（靛蓝试过，和热图的低值蓝太接近）；seq_* 是单色蓝连续色阶（浅 → 深）
+report_palette <- list(
+  label = "#000000", label_2 = "#6C6C70",
+  grid = "#EBEBEC", axis = "#C6C6C8", fill = "#F2F2F7",
+  up = "#E31125", down = "#0479E3", mid = "#E5E5EA", ns = "#D1D1D6",
+  gray = "#8E8E93", green = "#008932",
+  seq_light = "#ACD1FF", seq_dark = "#024789"
+)
+
+
+
 # 两组比较的设计信息 -----------------------------------------------------------
 
 # 本流程只做“处理组 对 对照组”一个比较。把配置里和分组有关的内容整理成一个列表，
@@ -36,7 +50,7 @@ read_config <- function(path = "config.yaml") {
 #   group      分组列的列名            control / treatment   对照组、处理组在该列中的取值
 #   batch      批次或配对列的列名，没有则为 NULL
 #   levels     因子水平，对照组在前    name   比较名，如 "Dex_vs_Untreated"，用于文件名
-#   label      比较的显示名，如 "Dex vs Untreated"    colors   两组的颜色，对照组灰、处理组蓝
+#   label      比较的显示名，如 "Dex vs Untreated"    colors   两组的颜色，对照组灰、处理组绿（红、蓝留给上调、下调）
 design_info <- function(config) {
   d <- config$design
   list(
@@ -47,12 +61,39 @@ design_info <- function(config) {
     levels = c(d$control, d$treatment),
     name = paste0(d$treatment, "_vs_", d$control),
     label = paste(d$treatment, "vs", d$control),
-    colors = setNames(c("#8E8E93", "#007AFF"), c(d$control, d$treatment))
+    colors = setNames(c(report_palette$gray, report_palette$green), c(d$control, d$treatment))
   )
 }
 
-# 上调、下调、不显著三类基因的颜色，火山图、MA 图和报告首屏共用
-regulation_colors <- c(Up = "#FF3B30", Down = "#007AFF", NS = "#D1D1D6")
+# 上调、下调、不显著三类基因的颜色，火山图、MA 图、富集图和报告首屏共用。
+# 红、蓝在全部图里只表示变化方向（高 / 低），分组不用这两种颜色
+regulation_colors <- c(Up = report_palette$up, Down = report_palette$down, NS = report_palette$ns)
+
+
+
+# 绘图主题 ---------------------------------------------------------------------
+
+# 所有 ggplot 图共用，与报告网页的 style.css 同一套 Apple 浅色配色。
+# 浅灰网格、无边框，文字为黑色和次要灰；base_size 11 在报告里约合 13–15px
+theme_report <- function(base_size = 11) {
+  theme_minimal(base_size = base_size) +
+    theme(
+      text = element_text(color = report_palette$label),
+      axis.text = element_text(color = report_palette$label_2, size = rel(0.9)),
+      axis.title = element_text(color = report_palette$label, size = rel(0.95)),
+      axis.line = element_line(color = report_palette$axis, linewidth = 0.3),
+      axis.ticks = element_line(color = report_palette$axis, linewidth = 0.3),
+      panel.grid.major = element_line(color = report_palette$grid, linewidth = 0.3),
+      panel.grid.minor = element_blank(),
+      plot.title = element_text(face = "bold", size = rel(1.05), margin = margin(b = 6)),
+      plot.title.position = "plot",
+      legend.title = element_text(size = rel(0.9)),
+      legend.text = element_text(color = report_palette$label_2, size = rel(0.9)),
+      strip.background = element_rect(fill = report_palette$fill, color = NA),
+      strip.text = element_text(color = report_palette$label, face = "bold", margin = margin(3, 3, 3, 3)),
+      plot.background = element_rect(fill = "white", color = NA)
+    )
+}
 
 
 
