@@ -36,7 +36,7 @@ mkdir ~/projects/我的项目 && cd ~/projects/我的项目
 ```
 
 ```bash
-mkdir code && curl -L https://github.com/smileszh/bulkrna-pipeline/archive/refs/tags/v0.7.1.tar.gz | tar -xz --strip-components 1 -C code
+mkdir code && curl -L https://github.com/smileszh/bulkrna-pipeline/archive/refs/tags/v0.7.2.tar.gz | tar -xz --strip-components 1 -C code
 ```
 
 下载的是这一版的压缩包，解开后只有代码文件，不带 git；版本号写在 `code/VERSION` 里。机器上没有 `curl` 时，也可以在浏览器里打开仓库的 Tags 页面下载压缩包，解压后把文件夹改名为 `code`。

@@ -201,7 +201,7 @@ if (is.null(enr_sum)) param_tbl <- param_tbl %>% dplyr::filter(!步骤 %in% c("G
 knitr::kable(param_tbl)
 ```
 
-完整的英文方法描述见附录 B，可直接用于论文。
+完整的方法描述见附录 B。
 
 # 1 数据检查
 
@@ -465,7 +465,7 @@ tibble::tibble(文件夹 = map_chr(dirs, ~ as.character(flink(.x, .x))), 内容 
 cat("\n所有图同时提供 PNG 与 PDF 两种格式，PDF 为矢量图，可用于排版。\n")
 ```
 
-## B Methods
+## B 方法
 
 ```{r methods, results = "asis"}
 # 按本次实际运行的配置和结果生成，可直接用于论文方法部分

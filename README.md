@@ -39,10 +39,10 @@ bulk RNA-seq 两组差异分析流程：从原始 counts 矩阵到一份可以�
 mkdir ~/projects/我的项目 && cd ~/projects/我的项目
 ```
 
-**2. 把流程代码下载到项目的 `code/` 里。** 下载的是 v0.7.1 这一版的压缩包，解开后只有代码文件，不带 git。换版本时改网址里的版本号。
+**2. 把流程代码下载到项目的 `code/` 里。** 下载的是 v0.7.2 这一版的压缩包，解开后只有代码文件，不带 git。换版本时改网址里的版本号。
 
 ```bash
-mkdir code && curl -L https://github.com/smileszh/bulkrna-pipeline/archive/refs/tags/v0.7.1.tar.gz | tar -xz --strip-components 1 -C code
+mkdir code && curl -L https://github.com/smileszh/bulkrna-pipeline/archive/refs/tags/v0.7.2.tar.gz | tar -xz --strip-components 1 -C code
 ```
 
 **3. 检查运行环境。** 齐全就打印各包版本；缺 micromamba 或缺环境时说明缺什么，问过之后才安装。每台机器只需要装一次，所有项目共用。
