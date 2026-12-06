@@ -1,15 +1,17 @@
-# bulkrna-pipeline 公共函数 ----------------------------------------------------
-# 各步骤脚本开头 source 本文件。只放被多个脚本重复调用的小函数。
+# bulkrna-pipeline 辅助函数 ----
+# 各步骤脚本开头 source 本文件。这里只放辅助性质的东西：流程代码的位置、配色、设计信息、物种设置、
+# 作图主题、检查项的记录、图的保存。分析计算（过滤、标准化、差异、富集）都直接写在各步骤的脚本里
 
 
-# 流程代码的位置 ---------------------------------------------------------------
+# 流程代码的位置 ----
 
 # 每个项目自带一份流程代码，放在项目的 code/ 下。run_pipeline.sh 运行时通过环境变量 BULKRNA_HOME 给出它的位置；
 # 在 RStudio 里逐段运行时没有这个变量，把工作目录设为项目目录，就按默认的 code/ 找
 pipeline_dir <- Sys.getenv("BULKRNA_HOME", "code")
 
 
-# 命令行运行时关闭 ggview 预览 -------------------------------------------------
+
+# 命令行运行时关闭 ggview 预览 ----
 
 # 脚本里的 ;p 在 RStudio 中会打开 ggview 预览；用 Rscript 批量运行时没有 RStudio，
 # 打印会报错 "RStudio not running"，所以非交互模式下把打印改为不输出。保存不受影响
@@ -20,16 +22,22 @@ if (!interactive() && requireNamespace("ggview", quietly = TRUE)) {
 
 
 
-# 读取项目配置 -----------------------------------------------------------------
+# 日志与阶段间的交接 ----
 
-read_config <- function(path = "config.yaml") {
-  if (!file.exists(path)) stop("找不到配置文件 ", path, "，请在项目根目录运行")
-  yaml::read_yaml(path)
+log_msg <- function(...) {
+  message(format(Sys.time(), "[%Y-%m-%d %H:%M:%S] "), ...)
+}
+
+# 读上一阶段存下的对象；没有时说明该先跑哪个阶段
+read_step <- function(file, stage) {
+  path <- file.path("work/objects", file)
+  if (!file.exists(path)) stop("找不到 ", path, "，请先运行 ", stage, " 阶段")
+  readRDS(path)
 }
 
 
 
-# 报告配色 ---------------------------------------------------------------------
+# 报告配色 ----
 
 # 取自 apple-tokens.css 的浅色部分（70_软件开发/apple-web-style/），与 report/style.css 一致。
 # up / down 是发散色阶的两端；gray / green 是两组的颜色（靛蓝试过，和热图的低值蓝太接近）；seq_* 是单色蓝连续色阶（浅 → 深）
@@ -41,9 +49,13 @@ report_palette <- list(
   seq_light = "#ACD1FF", seq_dark = "#024789"
 )
 
+# 上调、下调、不显著三类基因的颜色，火山图、MA 图、富集图和报告首屏共用。
+# 红、蓝在全部图里只表示变化方向（高 / 低），分组不用这两种颜色
+regulation_colors <- c(Up = report_palette$up, Down = report_palette$down, NS = report_palette$ns)
 
 
-# 两组比较的设计信息 -----------------------------------------------------------
+
+# 两组比较的设计信息 ----
 
 # 本流程只做“处理组 对 对照组”一个比较。把配置里和分组有关的内容整理成一个列表，
 # 各脚本统一从这里取，避免同一个名字在不同脚本里拼法不一致
@@ -65,13 +77,71 @@ design_info <- function(config) {
   )
 }
 
-# 上调、下调、不显著三类基因的颜色，火山图、MA 图、富集图和报告首屏共用。
-# 红、蓝在全部图里只表示变化方向（高 / 低），分组不用这两种颜色
-regulation_colors <- c(Up = report_palette$up, Down = report_palette$down, NS = report_palette$ns)
+
+
+# 物种对应的注释包与数据库代码 ----
+
+# msigdb_db / hallmark：MSigDB 从 2022.1 起分人类（HS）和小鼠（MM）两部分，小鼠直接用原生的 MH 集合，不再从人类映射
+species_info <- function(species) {
+  switch(
+    species,
+    human = list(orgdb = "org.Hs.eg.db", kegg = "hsa", msigdb = "human", msigdb_db = "HS", hallmark = "H", label = "人"),
+    mouse = list(orgdb = "org.Mm.eg.db", kegg = "mmu", msigdb = "mouse", msigdb_db = "MM", hallmark = "MH", label = "小鼠"),
+    stop("暂不支持的物种：", species, "（目前支持 human / mouse）")
+  )
+}
 
 
 
-# 绘图主题 ---------------------------------------------------------------------
+# 检查项的记录 ----
+
+# 检查结果统一为 check / status(PASS/WARN/FAIL) / detail 三列，供把关和报告读取
+new_check <- function(check, status, detail) {
+  tibble::tibble(check = check, status = status, detail = detail)
+}
+
+# 把到目前为止的检查项写进 checks.csv；有 FAIL 就打印检查表并停下。
+# FAIL 表示数据或配置本身有错，后面的检查和分析都以它正确为前提，所以每检查完一组就调用一次
+stop_if_fail <- function(checks, output_dir) {
+  checks <- dplyr::bind_rows(checks)
+  readr::write_csv(checks, file.path(output_dir, "checks.csv"))
+  if (any(checks$status == "FAIL")) {
+    print(checks, n = Inf)
+    stop("数据检查未通过：见上面检查表中 status 为 FAIL 的行，改正后从 check 阶段重新运行")
+  }
+  invisible(checks)
+}
+
+# 把数据检查的 FAIL / WARN、离群样本、标签不一致样本整理成一张问题表，供报告读取。
+# 只有 FAIL 拦报告（resolved = FALSE）：数据本身有错，只能修正后重跑。
+# WARN、离群和标签不一致的样本只做标记：分组在实验前就定了，流程一路跑完，报告里列出这些提示
+collect_issues <- function(checks, qc_metrics, label_check) {
+  dplyr::bind_rows(
+    checks %>%
+      dplyr::filter(status != "PASS") %>%
+      dplyr::transmute(source = paste("数据检查", status), item = check, detail = detail, resolved = status == "WARN"),
+    qc_metrics %>%
+      dplyr::filter(outlier_flag) %>%
+      dplyr::transmute(
+        source = "离群样本",
+        item = sample,
+        detail = paste0("与其他样本相关系数的中位数为 ", round(median_correlation, 4)),
+        resolved = TRUE
+      ),
+    label_check %>%
+      dplyr::filter(label_flag) %>%
+      dplyr::transmute(
+        source = "分组标签不一致",
+        item = sample,
+        detail = paste0("标为 ", group, "，表达谱更接近 ", other_group, "（距离比 ", distance_ratio, "）"),
+        resolved = TRUE
+      )
+  )
+}
+
+
+
+# 绘图主题 ----
 
 # 所有 ggplot 图共用，与报告网页的 style.css 同一套 Apple 浅色配色。
 # 浅灰网格、无边框，文字为黑色和次要灰；base_size 11 在报告里约合 13–15px
@@ -97,119 +167,27 @@ theme_report <- function(base_size = 11) {
 
 
 
-# 设计变量的类型 ---------------------------------------------------------------
+# ORA 结果的气泡图 ----
 
-# 设计公式里的变量默认都是分类变量，转为因子；config 的 design$continuous 中列出的
-# 是连续型协变量（年龄、RIN 等），保持数值并做中心化与标准化，避免数值过大影响 GLM 拟合。
-# 数值编码的批次（1、2、3）不写进 continuous，就会按分类变量处理。
-# 分组列的因子水平固定为“对照组在前”
-set_design_types <- function(sample_info, config) {
-  d <- design_info(config)
-  design_vars <- intersect(all.vars(as.formula(config$design$formula)), colnames(sample_info))
-  continuous_vars <- unlist(config$design$continuous)
-  for (v in design_vars) {
-    sample_info[[v]] <- if (v %in% continuous_vars) {
-      as.numeric(scale(as.numeric(sample_info[[v]])))
-    } else if (v == d$group) {
-      factor(sample_info[[v]], levels = d$levels)
-    } else {
-      as.factor(sample_info[[v]])
-    }
-  }
-  sample_info
+# GO 和 KEGG 的气泡图画法相同，所以写成一个作图函数；ora 是只留了显著条目的 enrichResult。
+# 通路名较长：限制每行字符数、缩小字号，并按条目数加高画布，避免相邻条目的文字重叠。
+# 颜色表示 p.adjust：用单色蓝连续色阶（越深越显著），不用红蓝，红蓝在全部图里只表示上调、下调
+ora_dotplot <- function(ora, title) {
+  n_show <- min(15, nrow(ora@result))
+  enrichplot::dotplot(ora, showCategory = n_show, label_format = 45) +
+    ggtitle(title) +
+    scale_fill_gradient(low = report_palette$seq_dark, high = report_palette$seq_light) +
+    theme_report() +
+    theme(
+      plot.title = element_text(size = 12, face = "bold"),
+      axis.text.y = element_text(size = 9, lineheight = 0.85)
+    ) +
+    ggview::canvas(18, max(8, 0.95 * n_show + 4), "cm")
 }
 
 
 
-# 物种对应的注释包与数据库代码 -------------------------------------------------
-
-# msigdb_db / hallmark：MSigDB 从 2022.1 起分人类（HS）和小鼠（MM）两部分，小鼠直接用原生的 MH 集合，不再从人类映射
-
-species_info <- function(species) {
-  switch(
-    species,
-    human = list(orgdb = "org.Hs.eg.db", kegg = "hsa", msigdb = "human", msigdb_db = "HS", hallmark = "H", label = "人"),
-    mouse = list(orgdb = "org.Mm.eg.db", kegg = "mmu", msigdb = "mouse", msigdb_db = "MM", hallmark = "MH", label = "小鼠"),
-    stop("暂不支持的物种：", species, "（目前支持 human / mouse）")
-  )
-}
-
-
-
-# 日志输出 ---------------------------------------------------------------------
-
-log_msg <- function(...) {
-  message(format(Sys.time(), "[%Y-%m-%d %H:%M:%S] "), ...)
-}
-
-
-
-# 检查项记录 -------------------------------------------------------------------
-
-# 检查结果统一为 check / status(PASS/WARN/FAIL) / detail 三列，供把关和报告读取
-new_check <- function(check, status, detail) {
-  tibble::tibble(check = check, status = status, detail = detail)
-}
-
-
-
-# 待处理问题汇总 ---------------------------------------------------------------
-
-# 把数据检查的 FAIL / WARN、离群样本、标签不一致样本整理成一张表，供 QC 结束时提示和生成报告前把关。
-# 只有 FAIL 拦流程：数据本身有错，只能修正后重跑。
-# WARN、离群和标签不一致的样本只做标记、不阻断：分组在实验前就定了，流程一路跑完，报告里列出这些提示，
-# 看完报告再决定要不要改数据或样本表重新分析。resolved = TRUE 表示不拦报告，全部 resolved 才会生成最终报告
-collect_issues <- function(config, res_dir = "results") {
-  read_if <- function(path) {
-    path <- file.path(res_dir, path)
-    if (file.exists(path)) readr::read_csv(path, show_col_types = FALSE) else NULL
-  }
-  issues <- tibble::tibble(source = character(), item = character(), detail = character(), resolved = logical())
-
-  checks <- read_if("01_Data_Check/checks.csv")
-  bad_checks <- if (is.null(checks)) NULL else checks[checks$status != "PASS", ]
-  if (!is.null(bad_checks) && nrow(bad_checks) > 0) {
-    issues <- dplyr::bind_rows(issues, tibble::tibble(
-      source = paste("数据检查", bad_checks$status),
-      item = bad_checks$check,
-      detail = bad_checks$detail,
-      resolved = bad_checks$status == "WARN"
-    ))
-  }
-
-  qc_metrics <- read_if("02_Sample_QC/sample_qc_metrics.csv")
-  outliers <- if (is.null(qc_metrics)) NULL else qc_metrics[qc_metrics$outlier_flag, ]
-  if (!is.null(outliers) && nrow(outliers) > 0) {
-    issues <- dplyr::bind_rows(issues, tibble::tibble(
-      source = "离群样本",
-      item = outliers$sample,
-      detail = paste0("与其他样本相关系数的中位数为 ", round(outliers$median_correlation, 4)),
-      resolved = TRUE
-    ))
-  }
-
-  label_check <- read_if("02_Sample_QC/label_consistency.csv")
-  mislabeled <- if (is.null(label_check)) NULL else label_check[label_check$label_flag, ]
-  if (!is.null(mislabeled) && nrow(mislabeled) > 0) {
-    issues <- dplyr::bind_rows(issues, tibble::tibble(
-      source = "分组标签不一致",
-      item = mislabeled$sample,
-      detail = paste0("标为 ", mislabeled$group, "，表达谱更接近 ", mislabeled$other_group, "（距离比 ", mislabeled$distance_ratio, "）"),
-      resolved = TRUE
-    ))
-  }
-  issues
-}
-
-# 把问题表写成给人看的文字，每个问题一行
-format_issues <- function(issues) {
-  if (nrow(issues) == 0) return(character())
-  paste0("  - [", issues$source, "] ", issues$item, "：", issues$detail)
-}
-
-
-
-# 图形保存（ggview 无法处理的图） ------------------------------------------------
+# 图形保存（ggview 无法处理的图） ----
 
 # 用于 ComplexHeatmap 等非 ggplot 对象，同名输出 PDF 和 PNG，尺寸单位为 cm
 save_base_plot <- function(draw_fun, file_stem, width, height) {

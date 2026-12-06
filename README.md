@@ -89,7 +89,7 @@ bulkrna-pipeline/
 ├── workflow/                     分析本身
 │   ├── config_template.yaml        配置模板，init 时复制成项目的 config.yaml
 │   ├── scripts/
-│   │   ├── utils.R                   各阶段共用的函数：读配置、设计信息、物种注释、检查记录、作图主题
+│   │   ├── utils.R                   辅助函数：设计信息、物种注释、检查记录、作图主题、图的保存
 │   │   ├── 01_data_check.R           check 阶段：检查并整理输入，有失败项即停止
 │   │   ├── 02_sample_qc.R            qc 阶段：低表达过滤、VST、PCA、离群样本、标签一致性
 │   │   ├── 03_deg.R                  deg 阶段：DESeq2 差异分析与作图

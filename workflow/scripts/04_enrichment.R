@@ -1,4 +1,4 @@
-# 加载包 ---------------------------------------------------------------------
+# 加载包 ----
 
 library(tidyverse)
 suppressPackageStartupMessages({
@@ -7,7 +7,7 @@ suppressPackageStartupMessages({
 })
 source(file.path(Sys.getenv("BULKRNA_HOME", "code"), "workflow", "scripts", "utils.R"))
 
-config <- read_config()
+config <- yaml::read_yaml("config.yaml")
 d <- design_info(config)
 set.seed(config$runtime$seed)
 sp <- species_info(config$project$species)
@@ -16,113 +16,124 @@ orgdb <- get(sp$orgdb)
 
 
 
-# 导入数据 -------------------------------------------------------------------
+# 导入数据 ----
 
-deg_table <- readRDS("work/objects/03_deg_table.rds")
+deg_table <- read_step("03_deg_table.rds", "deg")
 
 
 
-# 设置结果导出路径 -----------------------------------------------------------
+# 设置结果导出路径 ----
 
 output_dir <- "results/04_Enrichment"
 dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
 
 
 
-# 富集参数与基因列表 -------------------------------------------------------------
+# 富集参数与基因列表 ----
 
 enr <- config$enrichment
 padj_cut <- enr$padj_cutoff
-simplify_go <- enr$simplify_go %||% TRUE
 
-# ORA 的背景 = 本次比较中通过独立过滤、得到 padj 的基因，而不是全基因组
+## ORA 的背景基因 ----
+
+# 背景 = 本次比较中通过独立过滤、得到 padj 的基因，而不是全基因组
 universe <- deg_table %>% dplyr::filter(!is.na(padj), !is.na(ENTREZID)) %>% dplyr::pull(ENTREZID) %>% unique()
+
+## 上调、下调基因 ----
+
 gene_sets <- list(
   Up = deg_table %>% dplyr::filter(regulation == "Up", !is.na(ENTREZID)) %>% dplyr::pull(ENTREZID) %>% unique(),
   Down = deg_table %>% dplyr::filter(regulation == "Down", !is.na(ENTREZID)) %>% dplyr::pull(ENTREZID) %>% unique()
 )
+print(lengths(gene_sets))
+
+run_ora <- isTRUE(enr$run_go) || isTRUE(enr$run_kegg)
+stopifnot("上调或下调的差异基因不足 5 个（数目见上一行），做不了 GO / KEGG 过表达分析：把 config 的 run_go、run_kegg 设为 false 只做 GSEA，或放宽 deg 的阈值后从 deg 阶段重新运行" = !run_ora || all(lengths(gene_sets) >= 5))
 
 enrich_summary <- tibble::tibble()
 
 
 
-# 富集结果的保存与气泡图 ---------------------------------------------------------
-
-# ORA 结果保存为 CSV，并对显著条目画气泡图；GO 三个本体和 KEGG 的上调、下调都要调用，所以写成函数。
-# 返回显著条目数；基因数不足 5 个没有做富集时 ora 为 NULL，返回 NA
-save_ora <- function(ora, out_dir, file_stem, title, simplify = FALSE) {
-  if (is.null(ora)) return(NA_integer_)
-  readr::write_csv(as_tibble(ora@result), file.path(out_dir, paste0(file_stem, ".csv")))
-  n_sig <- sum(ora@result$p.adjust < padj_cut)
-  if (n_sig == 0) return(0L)
-
-  ora@result <- ora@result %>% dplyr::filter(p.adjust < padj_cut)
-  # GO 条目之间有层级关系，显著的条目里常有一串近义词。按语义相似度合并，每簇只留 p.adjust 最小的一条；
-  # 只影响气泡图和 _simplified.csv，完整结果仍在上面保存的 csv 里
-  if (simplify) {
-    ora <- clusterProfiler::simplify(ora, cutoff = enr$simplify_cutoff %||% 0.7, by = "p.adjust", select_fun = min)
-    readr::write_csv(as_tibble(ora@result), file.path(out_dir, paste0(file_stem, "_simplified.csv")))
-  }
-
-  # 通路名较长：限制每行字符数、缩小字号，并按条目数加高画布，避免相邻条目的文字重叠
-  n_show <- min(15, nrow(ora@result))
-  p <- dotplot(ora, showCategory = n_show, label_format = 45) +
-    ggtitle(title) +
-    # 颜色表示 p.adjust：用单色蓝连续色阶（越深越显著），不用红蓝，红蓝在全部图里只表示上调、下调
-    scale_fill_gradient(low = report_palette$seq_dark, high = report_palette$seq_light) +
-    theme_report() +
-    theme(
-      plot.title = element_text(size = 12, face = "bold"),
-      axis.text.y = element_text(size = 9, lineheight = 0.85)
-    ) +
-    ggview::canvas(18, max(8, 0.95 * n_show + 4), "cm")
-  ggview::save_ggplot(p, file.path(out_dir, paste0(file_stem, "_dotplot.pdf")))
-  ggview::save_ggplot(p, file.path(out_dir, paste0(file_stem, "_dotplot.png")))
-  n_sig
-}
-
-
-
-# GO 过表达分析（BP / CC / MF，上调、下调分开） -----------------------------------
+# GO 过表达分析（BP / CC / MF，上调、下调分开） ----
 
 if (isTRUE(enr$run_go)) {
   log_msg("GO 富集")
   go_dir <- file.path(output_dir, "GO")
   dir.create(go_dir, showWarnings = FALSE)
 
-  for (direction in names(gene_sets)) {
-    for (ont in c("BP", "CC", "MF")) {
-      ego <- if (length(gene_sets[[direction]]) >= 5) {
-        enrichGO(
-          gene = gene_sets[[direction]],
-          universe = universe,
-          OrgDb = orgdb,
-          keyType = "ENTREZID",
-          ont = ont,
-          pvalueCutoff = 1,
-          qvalueCutoff = 1,
-          minGSSize = enr$min_gs_size,
-          maxGSSize = enr$max_gs_size,
-          readable = TRUE
-        )
-      } else NULL
-      n_sig <- save_ora(
-        ego, go_dir,
-        file_stem = paste0(d$name, "_GO_", ont, "_", direction),
-        title = paste0(d$label, " | ", direction, "-regulated genes | GO ", ont),
-        simplify = simplify_go
-      )
-      enrich_summary <- bind_rows(
-        enrich_summary,
-        tibble::tibble(analysis = paste0("GO_", ont), direction = direction, n_genes = length(gene_sets[[direction]]), n_significant = n_sig)
-      )
+  ## 要做的六次分析 ----
+
+  # 上调、下调 × 三个本体，一行一次分析；stem 是结果文件名的主干
+  go_runs <- tidyr::expand_grid(direction = c("Up", "Down"), ont = c("BP", "CC", "MF")) %>%
+    dplyr::mutate(
+      stem = paste0(d$name, "_GO_", ont, "_", direction),
+      title = paste0(d$label, " | ", direction, "-regulated genes | GO ", ont)
+    )
+
+  ## enrichGO ----
+
+  # 阈值设为 1：完整结果都保存，显著与否在下一步按 p.adjust 筛
+  go_results <- list()
+  for (i in seq_len(nrow(go_runs))) {
+    go_results[[go_runs$stem[i]]] <- enrichGO(
+      gene = gene_sets[[go_runs$direction[i]]],
+      universe = universe,
+      OrgDb = orgdb,
+      keyType = "ENTREZID",
+      ont = go_runs$ont[i],
+      pvalueCutoff = 1,
+      qvalueCutoff = 1,
+      minGSSize = enr$min_gs_size,
+      maxGSSize = enr$max_gs_size,
+      readable = TRUE
+    )
+    readr::write_csv(as_tibble(go_results[[go_runs$stem[i]]]@result), file.path(go_dir, paste0(go_runs$stem[i], ".csv")))
+  }
+
+  ## 只留显著的条目 ----
+
+  go_sig <- go_results
+  for (stem in names(go_sig)) {
+    go_sig[[stem]]@result <- go_sig[[stem]]@result %>% dplyr::filter(p.adjust < padj_cut)
+  }
+
+  go_runs <- go_runs %>%
+    dplyr::mutate(
+      n_genes = lengths(gene_sets)[direction],
+      n_significant = map_int(go_sig, ~ nrow(.x@result))
+    )
+
+  enrich_summary <- dplyr::bind_rows(
+    enrich_summary,
+    go_runs %>% dplyr::transmute(analysis = paste0("GO_", ont), direction, n_genes, n_significant)
+  )
+
+  # 没有显著条目的分析不参与下面的合并和作图
+  go_plot_runs <- go_runs %>% dplyr::filter(n_significant > 0)
+
+  ## simplify 合并近义条目 ----
+
+  # GO 条目之间有层级关系，显著的条目里常有一串近义词。按语义相似度合并，每簇只留 p.adjust 最小的一条；
+  # 只影响气泡图和 _simplified.csv，完整结果仍在上面保存的 csv 里。config 的 simplify_go 为 false 时不合并
+  if (isTRUE(enr$simplify_go)) {
+    for (stem in go_plot_runs$stem) {
+      go_sig[[stem]] <- clusterProfiler::simplify(go_sig[[stem]], cutoff = enr$simplify_cutoff, by = "p.adjust", select_fun = min)
+      readr::write_csv(as_tibble(go_sig[[stem]]@result), file.path(go_dir, paste0(stem, "_simplified.csv")))
     }
+  }
+
+  ## 气泡图 ----
+
+  for (i in seq_len(nrow(go_plot_runs))) {
+    p_go <- ora_dotplot(go_sig[[go_plot_runs$stem[i]]], title = go_plot_runs$title[i])
+    ggview::save_ggplot(p_go, file.path(go_dir, paste0(go_plot_runs$stem[i], "_dotplot.pdf")))
+    ggview::save_ggplot(p_go, file.path(go_dir, paste0(go_plot_runs$stem[i], "_dotplot.png")))
   }
 }
 
 
 
-# KEGG 过表达分析（上调、下调分开） ----------------------------------------------
+# KEGG 过表达分析（上调、下调分开） ----
 
 kegg_source <- NA_character_
 if (isTRUE(enr$run_kegg)) {
@@ -130,69 +141,84 @@ if (isTRUE(enr$run_kegg)) {
   kegg_dir <- file.path(output_dir, "KEGG")
   dir.create(kegg_dir, showWarnings = FALSE)
 
-  ## 通路数据：在线读取，结果缓存在项目里 ----
+  ## download_KEGG 下载通路数据并缓存 ----
 
   # 第一次运行时从 KEGG REST API 下载，存进 work/objects/，以后重跑同一项目都用这份缓存，保证前后结果一致；
   # 想换成最新的 KEGG，删掉缓存文件再运行。服务器访问 KEGG 较慢，默认 60 秒超时不够。
-  # 读取失败且没有缓存时跳过 KEGG，不换用其他来源（MSigDB 的 KEGG Legacy 是冻结的旧版，且只有人类版）
+  # 连不上 KEGG 时这里会报错：把 config 的 run_kegg 设为 false 后重跑。
+  # 不换用其他来源（MSigDB 的 KEGG Legacy 是冻结的旧版，且只有人类版）
   kegg_cache <- file.path("work/objects", paste0("kegg_", sp$kegg, ".rds"))
-  kegg_data <- if (file.exists(kegg_cache)) {
-    readRDS(kegg_cache)
-  } else {
+  if (!file.exists(kegg_cache)) {
     options(timeout = 600)
-    tryCatch(
-      {
-        kd <- clusterProfiler::download_KEGG(sp$kegg)
-        kd <- list(
-          t2g = kd$KEGGPATHID2EXTID %>% purrr::set_names(c("term", "gene")),
-          t2n = kd$KEGGPATHID2NAME %>% purrr::set_names(c("term", "name")),
-          accessed = format(Sys.Date())
-        )
-        saveRDS(kd, kegg_cache)
-        kd
-      },
-      error = function(e) {
-        log_msg("在线读取 KEGG 失败，跳过 KEGG 富集：", conditionMessage(e))
-        NULL
-      }
+    kegg_download <- clusterProfiler::download_KEGG(sp$kegg)
+    saveRDS(
+      list(
+        t2g = kegg_download$KEGGPATHID2EXTID %>% purrr::set_names(c("term", "gene")),
+        t2n = kegg_download$KEGGPATHID2NAME %>% purrr::set_names(c("term", "name")),
+        accessed = format(Sys.Date())
+      ),
+      kegg_cache
     )
   }
-  kegg_source <- if (is.null(kegg_data)) "not run (KEGG REST API unavailable)" else paste("KEGG REST API, accessed", kegg_data$accessed)
+  kegg_data <- readRDS(kegg_cache)
+  kegg_source <- paste("KEGG REST API, accessed", kegg_data$accessed)
 
-  ## 富集 ----
+  ## 要做的两次分析 ----
 
-  for (direction in names(gene_sets)) {
-    if (is.null(kegg_data)) {
-      enrich_summary <- bind_rows(enrich_summary, tibble::tibble(analysis = "KEGG", direction = direction, n_genes = length(gene_sets[[direction]]), n_significant = NA_integer_))
-      next
-    }
-    ekegg <- if (length(gene_sets[[direction]]) >= 5) {
-      enricher(
-        gene = gene_sets[[direction]],
-        universe = universe,
-        TERM2GENE = kegg_data$t2g,
-        TERM2NAME = kegg_data$t2n,
-        pvalueCutoff = 1,
-        qvalueCutoff = 1,
-        minGSSize = enr$min_gs_size,
-        maxGSSize = enr$max_gs_size
-      ) %>% setReadable(OrgDb = orgdb, keyType = "ENTREZID")
-    } else NULL
-    n_sig <- save_ora(
-      ekegg, kegg_dir,
-      file_stem = paste0(d$name, "_KEGG_", direction),
+  kegg_runs <- tibble::tibble(direction = c("Up", "Down")) %>%
+    dplyr::mutate(
+      stem = paste0(d$name, "_KEGG_", direction),
       title = paste0(d$label, " | ", direction, "-regulated genes | KEGG")
     )
-    enrich_summary <- bind_rows(
-      enrich_summary,
-      tibble::tibble(analysis = "KEGG", direction = direction, n_genes = length(gene_sets[[direction]]), n_significant = n_sig)
+
+  ## enricher ----
+
+  kegg_results <- list()
+  for (i in seq_len(nrow(kegg_runs))) {
+    kegg_results[[kegg_runs$stem[i]]] <- enricher(
+      gene = gene_sets[[kegg_runs$direction[i]]],
+      universe = universe,
+      TERM2GENE = kegg_data$t2g,
+      TERM2NAME = kegg_data$t2n,
+      pvalueCutoff = 1,
+      qvalueCutoff = 1,
+      minGSSize = enr$min_gs_size,
+      maxGSSize = enr$max_gs_size
+    ) %>% setReadable(OrgDb = orgdb, keyType = "ENTREZID")
+    readr::write_csv(as_tibble(kegg_results[[kegg_runs$stem[i]]]@result), file.path(kegg_dir, paste0(kegg_runs$stem[i], ".csv")))
+  }
+
+  ## 只留显著的条目 ----
+
+  kegg_sig <- kegg_results
+  for (stem in names(kegg_sig)) {
+    kegg_sig[[stem]]@result <- kegg_sig[[stem]]@result %>% dplyr::filter(p.adjust < padj_cut)
+  }
+
+  kegg_runs <- kegg_runs %>%
+    dplyr::mutate(
+      n_genes = lengths(gene_sets)[direction],
+      n_significant = map_int(kegg_sig, ~ nrow(.x@result))
     )
+
+  enrich_summary <- dplyr::bind_rows(
+    enrich_summary,
+    kegg_runs %>% dplyr::transmute(analysis = "KEGG", direction, n_genes, n_significant)
+  )
+
+  ## 气泡图 ----
+
+  kegg_plot_runs <- kegg_runs %>% dplyr::filter(n_significant > 0)
+  for (i in seq_len(nrow(kegg_plot_runs))) {
+    p_kegg <- ora_dotplot(kegg_sig[[kegg_plot_runs$stem[i]]], title = kegg_plot_runs$title[i])
+    ggview::save_ggplot(p_kegg, file.path(kegg_dir, paste0(kegg_plot_runs$stem[i], "_dotplot.pdf")))
+    ggview::save_ggplot(p_kegg, file.path(kegg_dir, paste0(kegg_plot_runs$stem[i], "_dotplot.png")))
   }
 }
 
 
 
-# Hallmark GSEA ----------------------------------------------------------------
+# Hallmark GSEA ----
 # 不设差异阈值：全部检验过的基因按 DESeq2 的 Wald 统计量（未收缩）排序
 
 if (isTRUE(enr$run_gsea_hallmark)) {
@@ -200,12 +226,14 @@ if (isTRUE(enr$run_gsea_hallmark)) {
   gsea_dir <- file.path(output_dir, "GSEA_Hallmark")
   dir.create(gsea_dir, showWarnings = FALSE)
 
-  ## 基因集与排序列表 ----
+  ## msigdbr 取 Hallmark 基因集 ----
 
   # 人类用 MSigDB 的 H，小鼠用 MSigDB 小鼠库原生的 MH（db_species = "MM"），不再从人类同源映射
   hallmark <- msigdbr::msigdbr(db_species = sp$msigdb_db, species = sp$msigdb, collection = sp$hallmark) %>%
     dplyr::transmute(term = gs_name, gene = as.character(ncbi_gene)) %>%
     dplyr::distinct()
+
+  ## 按 Wald 统计量排序的基因列表 ----
 
   # 多个基因 ID 对应同一个 Entrez ID 时取统计量的均值
   rank_df <- deg_table %>%
@@ -229,11 +257,20 @@ if (isTRUE(enr$run_gsea_hallmark)) {
 
   gsea_tbl <- as_tibble(gsea_res@result) %>% dplyr::arrange(p.adjust)
   readr::write_csv(gsea_tbl, file.path(gsea_dir, paste0(d$name, "_GSEA_Hallmark.csv")))
+
   gsea_sig <- gsea_tbl %>% dplyr::filter(p.adjust < padj_cut)
 
+  enrich_summary <- dplyr::bind_rows(
+    enrich_summary,
+    tibble::tibble(analysis = "GSEA_Hallmark", direction = "Both", n_genes = length(gene_rank), n_significant = nrow(gsea_sig))
+  )
+
+  ## 显著基因集的 NES 条形图与富集曲线 ----
+
+  # 没有显著的基因集时不画图
   if (nrow(gsea_sig) > 0) {
 
-    ## 显著基因集的 NES 条形图 ----
+    ### NES 条形图 ----
 
     nes_df <- gsea_sig %>%
       dplyr::mutate(
@@ -252,7 +289,7 @@ if (isTRUE(enr$run_gsea_hallmark)) {
     ggview::save_ggplot(p_nes, file.path(gsea_dir, paste0(d$name, "_GSEA_Hallmark_NES.pdf")))
     ggview::save_ggplot(p_nes, file.path(gsea_dir, paste0(d$name, "_GSEA_Hallmark_NES.png")))
 
-    ## 最显著三个基因集的富集曲线 ----
+    ### 最显著三个基因集的富集曲线 ----
 
     for (term in head(gsea_sig$ID, 3)) {
       p_curve <- gseaplot2(gsea_res, geneSetID = term, title = term)
@@ -260,20 +297,20 @@ if (isTRUE(enr$run_gsea_hallmark)) {
       save_base_plot(function() print(p_curve), file.path(gsea_dir, paste0(d$name, "_curve_", term)), 16, 12)
     }
   }
-
-  enrich_summary <- bind_rows(
-    enrich_summary,
-    tibble::tibble(analysis = "GSEA_Hallmark", direction = "Both", n_genes = length(gene_rank), n_significant = nrow(gsea_sig))
-  )
 }
 
 
 
-# 富集结果汇总 -----------------------------------------------------------------
+# 富集结果汇总 ----
+
+## 各项分析的显著条目数 ----
 
 readr::write_csv(enrich_summary, file.path(output_dir, "enrichment_summary.csv"))
+print(enrich_summary, n = Inf)
 
-# 数据库来源与版本，报告和 Methods 从这里读
+## 数据库来源与版本 ----
+
+# 报告和 Methods 从这里读
 writeLines(
   c(
     paste("KEGG source:", kegg_source),
@@ -285,5 +322,4 @@ writeLines(
   file.path(output_dir, "database_versions.txt")
 )
 
-print(enrich_summary, n = Inf)
 log_msg("富集分析完成")
